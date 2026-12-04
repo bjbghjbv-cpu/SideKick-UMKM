@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "echo skip",
+  "buildCommand": "bash scripts/vercel-build.sh",
+  "outputDirectory": "app/build/web",
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 300,
+      "includeFiles": "{backend/sidekick/**,backend/fixtures/**,backend/migrations/**}",
+      "excludeFiles": "{app/**,docs/**,backend/pgdata/**,backend/.venv/**,backend/tests/**,.vercel/**,*.fig,*.csv}"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index" },
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}

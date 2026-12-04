@@ -1,0 +1,248 @@
+{
+ "_catatan": "Data Demo untuk usaha demo saja. URL memakai example.com; bukan sumber pasar sungguhan. Halaman contoh dan klaim berkutipan melewati verifikasi yang sama dengan riset nyata.",
+ "product_name": "Pouch kabel lipat",
+ "personas": [
+  {
+   "profile": {
+    "label": "Rina, komuter kereta",
+    "age": 27,
+    "occupation": "Staf kantor",
+    "budget": "Rp30.000-50.000 untuk aksesori",
+    "habits": "Membawa tas selempang kecil setiap hari",
+    "needs": "Kabel rapi tanpa menambah beban"
+   },
+   "reaction": {
+    "attitude": "Tertarik",
+    "reason": "Harganya masih wajar dibanding pembanding dan muat di tas kecil saya.",
+    "evidence_refs": [
+     1
+    ]
+   },
+   "interview_reply": "Saya tertarik karena kabel saya sering kusut di tas. Selama ukurannya tetap ringkas, harganya masih masuk akal buat saya."
+  },
+  {
+   "profile": {
+    "label": "Bayu, mahasiswa",
+    "age": 21,
+    "occupation": "Mahasiswa",
+    "budget": "Di bawah Rp30.000",
+    "habits": "Membeli aksesori lewat marketplace saat ada diskon",
+    "needs": "Murah dan awet"
+   },
+   "reaction": {
+    "attitude": "Ragu",
+    "reason": "Anggaran saya biasanya di bawah Rp30.000; saya menunggu diskon atau paket.",
+    "evidence_refs": [
+     0,
+     1
+    ]
+   },
+   "interview_reply": "Saya ragu di harga. Kalau ada paket dua atau diskon pelajar, saya mau mempertimbangkan."
+  },
+  {
+   "profile": {
+    "label": "Dewi, fotografer lepas",
+    "age": 34,
+    "occupation": "Fotografer",
+    "budget": "Rp50.000-100.000",
+    "habits": "Membawa banyak kabel, baterai, dan kartu memori",
+    "needs": "Satu pouch muat banyak perlengkapan"
+   },
+   "reaction": {
+    "attitude": "Menolak",
+    "reason": "Pouch ini terlalu besar untuk saku jaket saya dan terlalu kecil untuk semua kabel; ukurannya tidak pas bagi saya.",
+    "evidence_refs": [
+     0
+    ]
+   },
+   "interview_reply": "Saya menolak karena ukurannya serba tanggung. Untuk saku terlalu besar, untuk perlengkapan saya terlalu kecil. Saya butuh ukuran yang jelas dan sekat per kabel."
+  },
+  {
+   "profile": {
+    "label": "Agus, teknisi lapangan",
+    "age": 41,
+    "occupation": "Teknisi",
+    "budget": "Rp40.000-60.000",
+    "habits": "Membawa perkakas kecil dan charger ke lokasi",
+    "needs": "Tahan kotor dan mudah dibersihkan"
+   },
+   "reaction": {
+    "attitude": "Ragu",
+    "reason": "Belum jelas bahannya tahan kotor atau tidak; saya perlu tahu sebelum membeli.",
+    "evidence_refs": [
+     2
+    ]
+   },
+   "interview_reply": "Saya perlu tahu bahannya. Kalau mudah dilap dan tidak cepat sobek, harganya bisa saya terima."
+  },
+  {
+   "profile": {
+    "label": "Sari, ibu pekerja",
+    "age": 36,
+    "occupation": "Pegawai bank",
+    "budget": "Rp40.000-70.000",
+    "habits": "Membawa perlengkapan anak dan gadget dalam satu tas",
+    "needs": "Mudah dicari di dalam tas"
+   },
+   "reaction": {
+    "attitude": "Tertarik",
+    "reason": "Warna cerah membantu saya menemukannya di tas yang penuh, dan harganya terjangkau.",
+    "evidence_refs": [
+     1,
+     2
+    ]
+   },
+   "interview_reply": "Saya suka idenya karena saya sering mencari charger di tas yang penuh. Warna cerah akan sangat membantu."
+  }
+ ],
+ "versi_revisi": {
+  "_catatan": "Hanya untuk produk demo ini: bila harga versi lebih rendah dari harga_dasar, persona yang tercantum berubah sikap. Tetap Data Demo.",
+  "harga_dasar": "45000",
+  "persona": {
+   "Bayu, mahasiswa": {
+    "attitude": "Tertarik",
+    "reason": "Harganya turun dan mendekati anggaran saya, jadi saya mau mencobanya (Data Demo).",
+    "evidence_refs": [
+     1
+    ]
+   }
+  }
+ },
+ "tema_kata": {
+  "harga": [
+   "mahal",
+   "harga"
+  ],
+  "ukuran": [
+   "ukuran",
+   "besar",
+   "kecil",
+   "muat"
+  ],
+  "kemasan": [
+   "kemasan",
+   "segel",
+   "bocor"
+  ],
+  "pengiriman": [
+   "kirim",
+   "pengiriman",
+   "terlambat"
+  ]
+ },
+ "candidates": [
+  {
+   "url": "https://contoh.example.com/organizer-saku-3",
+   "business_name": "Toko Aksesori Contoh",
+   "product_name": "Organizer kabel saku (set 3 pcs)",
+   "kind": "langsung",
+   "relevance_reason": "Menyimpan kabel di saku/tas pekerja komuter, sama dengan kebutuhan produk Anda.",
+   "location": null,
+   "claims": [
+    {
+     "field": "identitas",
+     "text": "Usaha Toko Aksesori Contoh",
+     "quote": "Toko Aksesori Contoh menjual organizer kabel saku"
+    },
+    {
+     "field": "produk",
+     "text": "Organizer kabel saku (set 3 pcs)",
+     "quote": "Organizer Kabel Saku"
+    },
+    {
+     "field": "harga",
+     "text": "Harga tertulis pada halaman",
+     "quote": "Set isi 3 pcs Rp90.000"
+    },
+    {
+     "field": "fitur",
+     "text": "Tiga kantong kecil, bahan nilon",
+     "quote": "Tiga kantong kecil, bahan nilon"
+    }
+   ],
+   "price": {
+    "amount": "90000",
+    "currency": "IDR",
+    "size": "3",
+    "unit": "pcs"
+   }
+  },
+  {
+   "url": "https://contoh.example.com/pouch-charger-lipat",
+   "business_name": "Gadget Contoh Store",
+   "product_name": "Pouch charger lipat (1 buah)",
+   "kind": "langsung",
+   "relevance_reason": "Pouch lipat untuk charger, produk sejenis untuk pembeli yang sama.",
+   "location": null,
+   "claims": [
+    {
+     "field": "identitas",
+     "text": "Usaha Gadget Contoh Store",
+     "quote": "Gadget Contoh Store menjual pouch charger lipat"
+    },
+    {
+     "field": "produk",
+     "text": "Pouch charger lipat (1 buah)",
+     "quote": "Pouch Charger Lipat"
+    },
+    {
+     "field": "harga",
+     "text": "Harga tertulis pada halaman",
+     "quote": "1 buah Rp35.000"
+    },
+    {
+     "field": "fitur",
+     "text": "Satu kantong lipat dengan sekat",
+     "quote": "Satu kantong lipat dengan sekat"
+    }
+   ],
+   "price": {
+    "amount": "35000",
+    "currency": "IDR",
+    "size": "1",
+    "unit": "buah"
+   }
+  },
+  {
+   "url": "https://contoh.example.com/tas-gadget",
+   "business_name": "Pusat Tas Contoh",
+   "product_name": "Tas gadget serbaguna",
+   "kind": "pengganti",
+   "relevance_reason": "Tas lain untuk membawa kabel dan charger; pengganti, bukan pouch lipat.",
+   "location": null,
+   "claims": [
+    {
+     "field": "identitas",
+     "text": "Usaha Pusat Tas Contoh",
+     "quote": "Pusat Tas Contoh menjual tas gadget serbaguna"
+    },
+    {
+     "field": "produk",
+     "text": "Tas gadget serbaguna",
+     "quote": "tas gadget serbaguna dengan kantong kabel dan charger"
+    },
+    {
+     "field": "harga",
+     "text": "Harga tertulis pada halaman",
+     "quote": "Harga Rp60.000, ukuran tidak dicantumkan penjual"
+    },
+    {
+     "field": "fitur",
+     "text": "Kantong kabel dan charger",
+     "quote": "kantong kabel dan charger"
+    }
+   ],
+   "price": {
+    "amount": "60000",
+    "currency": "IDR",
+    "size": null,
+    "unit": null
+   }
+  }
+ ],
+ "pages": {
+  "https://contoh.example.com/organizer-saku-3": "# Organizer Kabel Saku\nToko Aksesori Contoh menjual organizer kabel saku untuk pekerja komuter.\nSet isi 3 pcs Rp90.000\nTiga kantong kecil, bahan nilon.\n",
+  "https://contoh.example.com/pouch-charger-lipat": "# Pouch Charger Lipat\nGadget Contoh Store menjual pouch charger lipat.\n1 buah Rp35.000\nSatu kantong lipat dengan sekat.\n",
+  "https://contoh.example.com/tas-gadget": "# Tas Gadget Serbaguna\nPusat Tas Contoh menjual tas gadget serbaguna dengan kantong kabel dan charger.\nHarga Rp60.000, ukuran tidak dicantumkan penjual.\n"
+ }
+}
