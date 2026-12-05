@@ -206,3 +206,55 @@ def test_daily_summary_has_no_forecast_action_without_a_spike(live):
     put(live, a, pid, run_of(35, d(1), lambda day, i: [10, 11, 9, 10, 12][i % 5]))
     _store_forecast(live, a, pid)
     assert summ(live, a)["actions"] == []
+
+
+# ---- F5: the STORED forecast is anchored like the preview -------------------------------------------
+def stored(c, a, pid, **body):
+    return c.post(f"{ob(a, pid)}/forecasts", json={"horizon": 7, **body}, headers=a["h"])
+
+
+def test_stored_forecast_is_exactly_t1_to_t7_for_stale_data_with_sales_only(live):
+    a, pid = fresh(live)
+    put(live, a, pid, run_of(30, d(3)))          # three days old, no stock rows at all
+    r = stored(live, a, pid)
+    assert r.status_code == 201, r.text
+    f = r.json()
+    assert [v["date"] for v in f["values"]] == [str(T + timedelta(days=i)) for i in range(1, 8)]
+    assert f["cutoff"] == str(d(3))              # the data cut-off stays the last sale day
+    preview = get_sales(live, a, pid)["forecast"]["values"]
+    assert [v["units"] for v in f["values"]] == [v["units"] for v in preview]   # same numbers as the owner saw
+
+
+def test_stored_forecast_refuses_data_older_than_a_week(live):
+    a, pid = fresh(live)
+    put(live, a, pid, run_of(30, d(9)))
+    r = stored(live, a, pid)
+    assert r.status_code == 409 and r.json()["code"] == "forecast_unavailable" and "Lengkapi penjualan" in r.json()["message"]
+
+
+def test_stored_forecast_with_a_gap_day_is_refused_not_filled(live):
+    a, pid = fresh(live)
+    put(live, a, pid, run_of(30, d(1))[:15] + run_of(30, d(1))[16:])   # one missing day inside the run
+    r = stored(live, a, pid)
+    assert r.status_code == 409 and r.json()["code"] == "forecast_unavailable"
+
+
+def test_stored_forecast_follows_the_business_local_day(live, monkeypatch):
+    a, pid = fresh(live)
+    put(live, a, pid, run_of(30, d(1)))
+    nxt = T + timedelta(days=1)                  # local day already rolled over (timezone boundary)
+    monkeypatch.setattr("sidekick.store.local_day",
+                        lambda tz, now=None: (nxt, datetime.combine(nxt + timedelta(days=1), time.min, tzinfo=timezone.utc)))
+    f = stored(live, a, pid).json()
+    assert [v["date"] for v in f["values"]] == [str(nxt + timedelta(days=i)) for i in range(1, 8)]
+
+
+def test_same_data_on_another_day_does_not_return_a_forecast_with_past_dates(live, monkeypatch):
+    a, pid = fresh(live)
+    put(live, a, pid, run_of(30, d(1)))
+    assert stored(live, a, pid).status_code == 201
+    nxt = T + timedelta(days=2)
+    monkeypatch.setattr("sidekick.store.local_day",
+                        lambda tz, now=None: (nxt, datetime.combine(nxt + timedelta(days=1), time.min, tzinfo=timezone.utc)))
+    r = stored(live, a, pid)
+    assert r.status_code == 409 and r.json()["code"] == "forecast_outdated"

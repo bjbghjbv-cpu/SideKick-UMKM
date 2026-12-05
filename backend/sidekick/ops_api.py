@@ -308,7 +308,8 @@ def mount_ops(app: FastAPI, *, pool, authed, require_member, product_path, lock,
         """The stored forecast for the current data (created now, or the identical one already stored)."""
         unit = latest_version(c, p)["unit"]
         cal, meta = od.calendar(c, p, vid)
-        fc = sales.forecast(cal, horizon, unit) if cal else None
+        # the owner-facing 7 days are T+1..T+7 of the business's local day, like the preview; other horizons keep the cut-off anchor
+        fc = (sales.forecast_week(cal, unit, today_of(c, b)) if horizon == sales.HORIZON else sales.forecast(cal, horizon, unit)) if cal else None
         if not fc or not fc.available:
             raise _err(409, (fc.reason if fc else "Belum ada data penjualan.") + " Prakiraan tidak dibuat.", code="forecast_unavailable",
                        eligible_days=fc.eligible_days if fc else 0, cutoff=str(fc.cutoff) if fc else None)
@@ -326,6 +327,9 @@ def mount_ops(app: FastAPI, *, pool, authed, require_member, product_path, lock,
             return {"row": row, "created": True}
         row = c.execute("SELECT * FROM sales_forecasts WHERE product_id=%s AND product_variant_id IS NOT DISTINCT FROM %s::uuid "
                         "AND cutoff=%s AND horizon=%s AND data_revision=%s", (p, vid, fc.cutoff, horizon, rev)).fetchone()
+        if [d for d, _ in series] != [d for d, _ in row["series"]]:  # same data stored on an earlier day: its dates are now past
+            raise _err(409, "Prakiraan untuk data ini dibuat pada hari lain dan tanggalnya sudah lewat. Tambahkan penjualan terbaru "
+                            "agar prakiraan 7 hari ke depan bisa dibuat ulang.", code="forecast_outdated")
         return {"row": row, "created": False}
 
     @app.get("/businesses/{b}/products/{p}/ops/forecasts")
