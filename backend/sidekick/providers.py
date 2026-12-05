@@ -6,6 +6,7 @@
 Providers return raw data; the pipeline validates it against sidekick.roles.
 """
 import json
+import logging
 from decimal import Decimal
 import re
 from dataclasses import dataclass, field
@@ -21,6 +22,8 @@ from .feedback import FeedbackInput
 from .review_roles import ConsultInput, CriticInput, ReportingInput, ReportingRevisionInput
 from .roles import (CohortInput, ContractError, InterviewInput, MarketResearchInput, ReactionInput)
 
+log = logging.getLogger("sidekick.providers")
+TRUNCATED = "Jawaban AI terpotong karena terlalu panjang. Coba lagi; bila berulang, hubungi administrator."
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 
 
@@ -347,6 +350,9 @@ class LiveProvider(Provider):
         except anthropic.APIError:  # e.g. response validation: never leaks as an unexpected exception
             raise ProviderError("Respons layanan AI tidak dapat dibaca. Coba lagi.") from None
         text = "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
+        if getattr(r, "stop_reason", None) == "max_tokens":
+            log.warning("model output truncated (role=%s, %d chars)", role, len(text))
+            raise ProviderError(TRUNCATED)
         u = getattr(r, "usage", None)
         usage = {k: getattr(u, k) for k in _USAGE_KEYS if isinstance(getattr(u, k, None), int)} if u else None
         return text, usage or None
@@ -454,6 +460,9 @@ class DeepSeekProvider(LiveProvider):
                          {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]},
             "Layanan AI")
         try:
+            if body["choices"][0].get("finish_reason") == "length":
+                log.warning("model output truncated (role=%s, %d chars)", role, len(body["choices"][0]["message"].get("content") or ""))
+                raise ProviderError(TRUNCATED)
             text = body["choices"][0]["message"].get("content") or ""
         except (KeyError, IndexError, TypeError, AttributeError):
             raise ProviderError("Respons layanan AI tidak dapat dibaca. Coba lagi.") from None

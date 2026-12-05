@@ -6,6 +6,7 @@ no longer current raises Superseded and its late result is dropped. Steps alread
 so re-running (retry) repeats only what failed.
 """
 import logging
+import time
 from typing import TypedDict
 
 from langgraph.graph import END, StateGraph
@@ -18,6 +19,10 @@ from .roles import (ContractError, MarketResearchInput, leak_terms, validate_coh
 
 
 log = logging.getLogger("sidekick.pipeline")
+
+RUN_DEADLINE_S = 240  # below the 300 s Vercel limit: stop between steps and fail cleanly, never get killed mid-write
+DEADLINE_MSG = ("Analisis melewati batas waktu server dan dihentikan sebelum selesai. Hasil yang sudah selesai tetap "
+                "tersimpan; coba lagi agar hanya langkah yang belum selesai diulang.")
 
 
 class State(TypedDict, total=False):
@@ -33,6 +38,22 @@ def _fail_reason(e: Exception) -> str:
 class Runner:
     def __init__(self, pool, uid: str, run_id: str, provider: Provider, max_offers: int = 8):
         self.pool, self.uid, self.run_id, self.p, self.max_offers = pool, uid, run_id, provider, max_offers
+        self.t0 = time.monotonic()
+
+    def _over(self) -> bool:
+        return time.monotonic() - self.t0 >= RUN_DEADLINE_S
+
+    def _deadline(self) -> None:
+        """Record the stop; status is derived from the real stored steps (partial is never 'selesai')."""
+        try:
+            with tx(self.pool, self.uid) as c:
+                run = store.lock_run(c, self.run_id)
+                store.record_step(c, run, "sistem", "gagal", DEADLINE_MSG)
+                lim = c.execute("SELECT persona_limit FROM entitlements WHERE business_id=%s",
+                                (run["business_id"],)).fetchone()["persona_limit"]
+                store.recompute(c, run, lim)
+        except store.Superseded:
+            pass
 
     # -- loading -----------------------------------------------------------------------------
     def _ctx(self, conn):
@@ -173,6 +194,9 @@ class Runner:
                 (run["version_id"], run["id"]))}
             todo = [str(p["id"]) for p in store.personas_of(c, run["product_id"]) if str(p["id"]) not in ok]
         for pid in todo:
+            if self._over():
+                self._deadline()
+                return {"stop": True}
             if not self.react_one(pid):
                 return {"stop": True}
         return {}
@@ -188,6 +212,12 @@ class Runner:
             pass
         return {}
 
+    def _stop_on_deadline(self) -> bool:
+        if not self._over():
+            return False
+        self._deadline()
+        return True
+
     # -- graph -------------------------------------------------------------------------------
     def graph(self):
         g = StateGraph(State)
@@ -196,7 +226,7 @@ class Runner:
             g.add_node(name, fn)
         g.set_entry_point("riset")
         for a, b in (("riset", "kohort"), ("kohort", "simulasi"), ("simulasi", "selesai")):
-            g.add_conditional_edges(a, lambda s, b=b: END if s.get("stop") else b)
+            g.add_conditional_edges(a, lambda s, b=b: END if s.get("stop") or self._stop_on_deadline() else b)
         g.add_edge("selesai", END)
         return g.compile()
 
