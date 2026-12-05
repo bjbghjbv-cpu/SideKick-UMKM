@@ -65,6 +65,7 @@ class Provider:
     def feedback(self, inp: FeedbackInput) -> Result: raise NotImplementedError  # T5a Customer Feedback Agent
     def data_chat(self, inp) -> Result: raise NotImplementedError  # V2 Tanya Data Usaha (datachat.DataChatInput)
     def columns(self, inp) -> Result: raise NotImplementedError  # S2: optional column reading (mapping.ColumnsInput)
+    def price_explain(self, inp) -> Result: raise NotImplementedError  # F12: explain a computed price increase (price_impact)
 
 
 # ---- fixture ---------------------------------------------------------------------------------
@@ -202,6 +203,9 @@ class FixtureProvider(Provider):
                        "refs": [{"type": e["type"], "id": e["id"]} for e in top]})
 
 
+    def price_explain(self, inp):   # Data Demo only: the backend's own sentence, so it carries no new number
+        return Result({"explanation": inp.data["kalimat"]})
+
     def data_chat(self, inp):   # Data Demo only: a generic note, it reads no number and claims nothing about the question
         return Result({"explanation": "Contoh penjelasan Data Demo: angka di atas berasal dari data contoh usaha demo.",
                        "ref_ids": [b["id"] for b in inp.data.get("bukti", [])[:1]]})
@@ -313,6 +317,12 @@ SYSTEM["data_chat"] = (
     "yang ada pada `data`; jangan menghitung, memperkirakan, atau menambah angka baru. Jangan menyebut penyebab bila data tidak "
     "memuatnya. Jangan menyalin kutipan; sistem yang menampilkannya. Balas HANYA JSON: "
     '{"explanation": str, "ref_ids": [id bukti yang dipakai]}.')
+SYSTEM["price_explain"] = (
+    "Anda penjelas SIDEKICK untuk pemilik usaha. Masukan JSON `data` berisi hasil hitung dampak kenaikan harga 7 hari yang sudah "
+    "dihitung sistem. Tulis 2-3 kalimat Bahasa Indonesia yang menjelaskan maknanya dan risikonya. Pakai HANYA angka dan tanggal "
+    "yang ada pada `data`; jangan menghitung, memperkirakan, atau menambah angka baru. Jika data menyebut ambang hitung, "
+    "jangan menyebutnya prediksi. Balas HANYA JSON: "
+    '{"explanation": str}.')
 _USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 
@@ -418,6 +428,7 @@ class LiveProvider(Provider):
     def feedback(self, inp): return self._json_role("feedback", inp)
     def columns(self, inp): return self._json_role("columns", inp)
     def data_chat(self, inp): return self._json_role("data_chat", inp)
+    def price_explain(self, inp): return self._json_role("price_explain", inp)
 
 
 # ---- DeepSeek (default provider of the application) ---------------------------------------------

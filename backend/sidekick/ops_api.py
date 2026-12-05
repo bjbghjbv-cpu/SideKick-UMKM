@@ -18,8 +18,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .plans import require_pro
 from . import opsdata as od
-from . import operations, sales, store, whatif
+from . import datachat as dc
+from . import dataset, operations, sales, store, whatif
+from . import price_impact as pi
 from .config import Settings
+from .providers import ProviderError, select_provider
 
 log = logging.getLogger("sidekick.ops")
 
@@ -113,6 +116,13 @@ class WhatIfIn(BaseModel):
     period: str = Field(min_length=1, max_length=40)
     unit: str | None = Field(default=None, max_length=60)
     note: str | None = Field(default=None, max_length=500)
+
+
+class PriceIncreaseIn(BaseModel):
+    """One owner input: the increase per unit in whole rupiah (strict int: no strings, no decimals)."""
+    model_config = ConfigDict(extra="forbid")
+    increase: int = Field(strict=True, ge=0, le=1_000_000_000)
+    variant: str | None = None
 
 
 def _jd(o) -> str:
@@ -721,3 +731,62 @@ def mount_ops(app: FastAPI, *, pool, authed, require_member, product_path, lock,
         row, created = save_row(c, b, p, ver, inputs, result, old["id"], ctx.user_id, body.note if "note" in body.model_fields_set else old["inputs"].get("note"))
         response.status_code = 201 if created else 200
         return scen_out(c, row)
+
+    # ---- F12 (revisi): dampak kenaikan harga per unit, 7 hari (read-only; no model unless /explain) -----
+    def price_impact_of(c, b, p, body: PriceIncreaseIn) -> dict:
+        vid, vname = variant_of(c, p, body.variant)
+        ver = latest_version(c, p)
+        price, unit = ver["price"], ver["unit"]
+        if vid:   # the variant's own price for this version when set; never another variant's
+            vr = c.execute("SELECT price, unit FROM variants WHERE version_id=%s AND product_variant_id=%s", (ver["id"], vid)).fetchone()
+            if vr:
+                price, unit = (vr["price"] if vr["price"] is not None else price), (vr["unit"] or unit)
+        cal, _ = od.calendar(c, p, vid)
+        fc = sales.forecast_week(cal, unit, today_of(c, b)) if cal else sales.Forecast(
+            available=False, reason="Belum ada data penjualan.", cutoff=None, horizon=sales.HORIZON, unit=unit, eligible_days=0)
+        est = None
+        if fc.available:
+            rows = [(r["sold_on"], r["units"], r["unit_price"]) for r in c.execute(
+                f"SELECT sold_on, units, unit_price FROM transactions t WHERE product_id=%s AND product_variant_id IS NOT DISTINCT "
+                f"FROM %s::uuid AND unit_price IS NOT NULL AND units>0 AND {od.COUNTED}", (p, vid))]
+            est = pi.estimate(*pi.daily_series(cal, rows))
+        ds_rows = []
+        for d in c.execute("SELECT id, file_name FROM business_datasets WHERE business_id=%s ORDER BY created_at, id", (b,)).fetchall():
+            ds_rows += [{**r, "dataset": str(d["id"]), "file": d["file_name"]} for r in dataset.rows_from_db(
+                c.execute("SELECT row_no, raw FROM dataset_rows WHERE dataset_id=%s ORDER BY row_no", (d["id"],)))]
+        cost = pi.dataset_cost(ds_rows, ver["name"], vname)
+        out = pi.compute(price_old=price, increase=body.increase, unit=unit, forecast=fc, est=est, cost=cost,
+                         variant={"id": vid, "name": vname} if vid else None)
+        out["basis"] = {"origin": "Data Demo" if biz(c, b)["is_demo"] else "Data Aktual", "forecast": out["forecast"] | {"values": None},
+                        "cost": out["cost"], "sensitivity": out["sensitivity"], "price_source": "varian" if vid and vname else "produk"}
+        return out
+
+    @app.post("/businesses/{b}/products/{p}/ops/whatif/price-increase")
+    def price_increase(b: str, p: str, body: PriceIncreaseIn, ctx=Depends(authed)):
+        return price_impact_of(pbase(ctx, b, p), b, p, body)
+
+    @app.post("/businesses/{b}/products/{p}/ops/whatif/price-increase/explain")
+    def price_increase_explain(b: str, p: str, body: PriceIncreaseIn, ctx=Depends(authed)):
+        c = pbase(ctx, b, p)
+        require_pro(c, b, "tafsiran")
+        res = json.loads(_jd(price_impact_of(c, b, p, body)))
+        if res["sentence"] is None or not res["forecast"]["available"]:
+            return {"explanation": None, "reason": "Belum ada angka dampak untuk dijelaskan."}
+        facts = {"hasil": {k: v for k, v in res.items() if k != "basis"}, "kalimat": res["sentence"], "hari": 7}
+        provider, refusal = select_provider(settings, is_demo=biz(c, b)["is_demo"], requested=None, overrides=provider_overrides)
+        if provider is None:
+            return {"explanation": None, "reason": refusal or "Layanan AI belum tersedia."}
+        try:
+            raw = provider.price_explain(pi.PriceExplainInput(data=facts)).data
+            raw = json.loads(raw) if isinstance(raw, str) else raw
+            text = raw["explanation"]
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError
+        except ProviderError as e:
+            return {"explanation": None, "reason": e.reason}
+        except Exception:  # noqa: BLE001  any unreadable answer keeps the numbers and drops only the explanation
+            return {"explanation": None, "reason": "Respons layanan AI tidak dapat dibaca."}
+        kept, dropped = dc.validate_explanation(text, dc.build_allowed(facts), why=False)
+        if dropped or not kept:
+            return {"explanation": None, "reason": "Penjelasan AI ditolak karena memuat angka yang tidak ada pada hasil hitung."}
+        return {"explanation": kept, "reason": None, "provider": provider.provider}

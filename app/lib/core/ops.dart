@@ -30,6 +30,11 @@ class OpsCtl extends ChangeNotifier implements Closable {
   String? calcError;
   Map<String, String> calcFieldErrors = {};
   bool calculating = false, saving = false;
+  // 03.4 dampak kenaikan harga per unit (POST ops/whatif/price-increase): numbers come from the API only
+  Json? impact;
+  int? impactIncrease; // the increase [impact] was calculated for
+  String? impactError, explanation, explainReason;
+  bool impacting = false, explaining = false;
   final interps = <String, Json>{}; // "skenario:id" / "rencana:id" -> interpretation
   final interpBusy = <String>{};
   final interpError = <String, String>{};
@@ -83,6 +88,8 @@ class OpsCtl extends ChangeNotifier implements Closable {
 
   Future<void> setVariant(String? v) {
     variant = v;
+    impact = null;
+    impactError = explanation = explainReason = null;
     return load();
   }
 
@@ -111,6 +118,43 @@ class OpsCtl extends ChangeNotifier implements Closable {
   Future<bool> storeForecast() => _act(() => app.api.post('$_p/ops/forecasts', body: {if (variant != null) 'variant': variant, 'horizon': 7}));
 
   // ---- 03.4 ----
+  Map<String, dynamic> _inc(int increase) => {'increase': increase, if (variant != null) 'variant': variant};
+
+  Future<void> simulate(int increase) async {
+    impacting = true;
+    impactError = explanation = explainReason = null;
+    notifyListeners();
+    try {
+      impact = await app.api.post('$_p/ops/whatif/price-increase', body: _inc(increase)) as Json;
+      impactIncrease = increase;
+    } on ApiException catch (e) {
+      impactError = e.message;
+      impact = null;
+    } on NetworkFailure catch (e) {
+      impactError = _msg(e);
+    }
+    impacting = false;
+    notifyListeners();
+  }
+
+  /// Optional AI wording of the computed numbers. A failure keeps the numbers and only explains why there is no text.
+  Future<void> explain(int increase) async {
+    explaining = true;
+    explanation = explainReason = null;
+    notifyListeners();
+    try {
+      final j = await app.api.post('$_p/ops/whatif/price-increase/explain', body: _inc(increase)) as Json;
+      explanation = j['explanation'] as String?;
+      explainReason = j['reason'] as String?;
+    } on ApiException catch (e) {
+      explainReason = e.message;
+    } on NetworkFailure catch (e) {
+      explainReason = _msg(e);
+    }
+    explaining = false;
+    notifyListeners();
+  }
+
   Future<void> calculate(Json body) async {
     calculating = true;
     calcError = null;

@@ -11,6 +11,7 @@ import 'package:sidekick_app/core/nav.dart';
 import 'package:sidekick_app/core/storage.dart';
 import 'package:sidekick_app/core/theme.dart';
 import 'package:sidekick_app/screens/reviews.dart';
+import 'package:sidekick_app/screens/whatif.dart' show parseIncrease;
 
 http.Response _json(Object o, [int s = 200]) =>
     http.Response(jsonEncode(o), s, headers: {'content-type': 'application/json; charset=utf-8'});
@@ -41,20 +42,24 @@ Map<String, dynamic> _sales({required bool eligible, List<Map<String, dynamic>>?
       'stored_forecast': null, 'unspecified': {'units': '0', 'days': 0, 'rows': 0, 'note': ''}, 'variants': [], 'sources': {},
     };
 
-Map<String, dynamic> _res(String price, String units, String? profit, String? status) => {
-      'price': price, 'units': units, 'revenue': '${double.parse(price) * double.parse(units)}', 'contribution': null, 'profit': profit, 'status': status,
-    };
-
-Map<String, dynamic> _calc({required String bPrice, required String bUnits, required String bProfit, required String status, required String diff, required String headline}) => {
-      'unit': 'per bungkus', 'period': 'bulan', 'direction': 'Turun', 'active_price': '10000', 'saved': false,
-      'a': _res('10000', '100', '150000', 'untung'), 'b': _res(bPrice, bUnits, bProfit, status), 'profit_diff': diff, 'contribution_diff': diff,
-      'b_status': status, 'drivers': {}, 'headline': headline, 'notes': [], 'inputs': {},
-    };
-
-Map<String, dynamic> _scen(String id, {String? supersededBy, bool current = true}) => {
-      'scenario_id': id, 'product_id': 'p1', 'version_no': 1, 'active_price': '10000', 'active_price_now': '10000', 'active_price_changed': false,
-      'direction': 'Turun', 'inputs': {}, 'result': _calc(bPrice: '9000', bUnits: '120', bProfit: '110000', status: 'untung', diff: '-40000', headline: 'Masih untung: laba turun Rp40.000 dibanding A. Laba B Rp110.000.'),
-      'parent_id': null, 'superseded_by': supersededBy, 'current': current, 'created_at': '2026-12-03T05:00:00+00:00', 'note': null, 'ref': {'type': 'skenario', 'id': id},
+Map<String, dynamic> _impact({required bool cost, required bool sens}) => {
+      'price_old': 10000, 'price_new': 12000, 'increase': 2000, 'unit': 'per bungkus', 'metric': cost ? 'kontribusi' : 'omzet',
+      'forecast': {'available': true, 'reason': null, 'cutoff': '2026-11-29', 'run_start': '2026-11-01', 'method': 'Exponential Smoothing', 'eligible_days': 30, 'period': {'from': '2026-11-30', 'to': '2026-12-06'}},
+      'cost': cost ? {'known': true, 'value': 6000, 'source': {'dataset': 'dataset.csv', 'row': 2}, 'reason': null} : {'known': false, 'value': null, 'source': null, 'reason': "Belum ada baris Dataset Usaha dengan nama persis 'Keripik'."},
+      'fixed_cost': {'known': false, 'value': null, 'reason': 'Dataset Usaha belum memuat biaya tetap per periode.'},
+      'old': {'price': 10000, 'units': 70, 'revenue': 700000, 'contribution': cost ? 280000 : null},
+      'new': sens
+          ? {'price': 12000, 'units': 53, 'revenue': 636000, 'contribution': 420000, 'units_range': [48, 58]}
+          : {'price': 12000, 'units': null, 'revenue': null, 'contribution': null, 'units_range': null},
+      'delta': sens ? {'units': -17, 'units_pct': '-24.3', 'revenue': -64000, 'contribution': 140000} : {'units': null, 'units_pct': null, 'revenue': null, 'contribution': null},
+      'sensitivity': sens
+          ? {'status': 'dipakai', 'reason': null, 'beta': -1.5, 'ci90': [-1.8, -1.2], 'n_days': 70, 'excluded_zero_days': 0, 'method': 'Regresi log-log (OLS)', 'holdout': {'n': 14, 'mae_model': 3.2, 'mae_baseline': 6.1}}
+          : {'status': 'belum_cukup', 'reason': 'Riwayat harga belum bervariasi: perlu minimal 2 tingkat harga.', 'n_days': 30, 'excluded_zero_days': 0},
+      'threshold': sens ? null : {'available': true, 'min_units': 59, 'max_drop': 11, 'max_drop_pct': '15.7'},
+      'sentence': sens
+          ? 'Jika harga naik dari Rp10.000 ke Rp12.000, perkiraan unit terjual 7 hari berubah dari 70 menjadi 53 (-24.3%).'
+          : 'Ambang hitung: unit boleh turun sampai 11 unit (15.7%) dari 70. Ini batas hitung, bukan perkiraan permintaan.',
+      'range_note': null, 'basis': {'origin': 'Data Aktual'},
     };
 
 class Api {
@@ -70,6 +75,8 @@ class Api {
   final List<Map<String, dynamic>>? cal;
   final gets = <String, Object>{};
   final posts = <http.Request>[];
+  Object? impactReply, explainReply;
+  String plan = 'pro';
   Object? calcReply;
   Object? saveReply;
   Object? reviseReply;
@@ -86,6 +93,8 @@ class Api {
     for (final e in hooks.entries) {
       if (path.endsWith(e.key)) return _json(e.value(req) ?? {}, 201);
     }
+    if (path.endsWith('/price-increase/explain')) return _json(explainReply ?? {});
+    if (path.endsWith('/price-increase')) return _json(impactReply ?? {});
     if (path.endsWith('/whatif/calculate')) return _json(calcReply ?? {});
     if (path.endsWith('/ops/scenarios')) return _json(saveReply ?? {}, 201);
     if (path.endsWith('/revise')) return _json(reviseReply ?? {}, 201);
@@ -97,7 +106,7 @@ class Api {
 
 AppState _app(Api m) {
   final a = AppState(api: ApiClient(client: m.client, baseUrl: 'http://t'), store: MemoryStore())..api.token = 't';
-  a.business = Business('b1', 'Toko Uji', 1, 1, plan: 'pro');
+  a.business = Business('b1', 'Toko Uji', 1, 1, plan: m.plan);
   a.businesses = [a.business!];
   a.products = [
     Product('p1', 1, ProductVersion(productId: 'p1', versionNo: 1, stage: 'Sudah dijual', name: 'Keripik', description: 'd', industry: m.industry, price: '10000.00', unit: 'per bungkus', target: 't', variants: []))
@@ -170,129 +179,126 @@ void main() {
     expect(find.textContaining('Nol terkonfirmasi:'), findsNothing);
   });
 
-  testWidgets('U11: A 150.000, B 110.000, perubahan -40.000, masih untung; harga aktif tetap setelah simpan', (t) async {
-    final m = Api();
-    m.calcReply = _calc(bPrice: '9000', bUnits: '120', bProfit: '110000', status: 'untung', diff: '-40000', headline: 'Masih untung: laba turun Rp40.000 dibanding A. Laba B Rp110.000.');
-    m.saveReply = _scen('s1');
-    await _open(t, m, 'Simulasi');
-    expect(find.text('Harga aktif: Rp10.000'), findsOneWidget);
-    await t.tap(find.text('Turun'));
-    await t.pump();
-    await t.enterText(find.byKey(const ValueKey('f-b-price')), '9000');
-    await t.enterText(find.byKey(const ValueKey('f-a-units')), '100');
-    await t.enterText(find.byKey(const ValueKey('f-b-units')), '120');
-    await t.enterText(find.byKey(const ValueKey('f-vc')), '6000');
-    await t.enterText(find.byKey(const ValueKey('f-fc')), '250000');
-    await t.tap(find.text('Hitung'));
-    await _settle(t);
-    final body = jsonDecode(m.posts.last.body) as Map;
-    expect(m.posts.last.url.path, endsWith('/ops/whatif/calculate'));
-    expect(body['direction'], 'Turun');
-    expect(body['variable_cost'], '6000');
-    expect(find.text('Rp150.000'), findsWidgets);
-    expect(find.text('Rp110.000'), findsWidgets);
-    expect(find.text('Laba turun Rp40.000'), findsOneWidget);
-    expect(find.textContaining('Masih untung'), findsWidgets);
-    await t.tap(find.text('Simpan skenario'));
-    await _settle(t);
-    expect(m.posts.last.url.path, endsWith('/ops/scenarios'));
-    expect(find.text('Harga aktif: Rp10.000'), findsWidgets);
-    expect(find.textContaining('tidak berubah'), findsWidgets);
-  });
-
-  testWidgets('U11 80 unit: B rugi, level laba dan perubahan laba dipisah', (t) async {
-    final m = Api();
-    m.calcReply = _calc(bPrice: '9000', bUnits: '80', bProfit: '-10000', status: 'rugi', diff: '-160000', headline: 'Rugi: laba turun Rp160.000 dibanding A. Laba B -Rp10.000.');
-    await _open(t, m, 'Simulasi');
-    await t.tap(find.text('Turun'));
-    await t.pump();
-    await t.enterText(find.byKey(const ValueKey('f-b-price')), '9000');
-    await t.enterText(find.byKey(const ValueKey('f-a-units')), '100');
-    await t.enterText(find.byKey(const ValueKey('f-b-units')), '80');
-    await t.tap(find.text('Hitung'));
-    await _settle(t);
-    expect(find.text('Rugi'), findsWidgets);
-    expect(find.text('-Rp10.000'), findsWidgets);
-    expect(find.text('Laba turun Rp160.000'), findsOneWidget);
-    expect(find.text('Laba B (level)'), findsOneWidget);
-    expect(find.text('Perubahan laba (B dibanding A)'), findsOneWidget);
-  });
-
-  testWidgets('biaya kosong: hasil yang bisa dihitung tampil dan yang belum disebut', (t) async {
-    final m = Api();
-    final c = _calc(bPrice: '9000', bUnits: '120', bProfit: '0', status: 'untung', diff: '0', headline: '');
-    c['a'] = _res('10000', '100', null, null);
-    c['b'] = _res('9000', '120', null, null);
-    c['profit_diff'] = null;
-    c['b_status'] = null;
-    c['headline'] = null;
-    c['notes'] = ['Biaya variabel kosong: hanya pendapatan yang dihitung.'];
-    m.calcReply = c;
-    await _open(t, m, 'Simulasi');
-    await t.tap(find.text('Turun'));
-    await t.pump();
-    await t.enterText(find.byKey(const ValueKey('f-b-price')), '9000');
-    await t.enterText(find.byKey(const ValueKey('f-a-units')), '100');
-    await t.enterText(find.byKey(const ValueKey('f-b-units')), '120');
-    await t.tap(find.text('Hitung'));
-    await _settle(t);
-    expect(find.text('Rp1.000.000'), findsOneWidget); // revenue A
-    expect(find.text('Rp1.080.000'), findsOneWidget); // revenue B
-    expect(find.textContaining('Laba belum dihitung'), findsWidgets);
-    expect(find.textContaining('Biaya variabel kosong'), findsOneWidget);
-  });
-
-  testWidgets('revisi skenario: tafsiran lama ditandai usang dan tetap terbaca', (t) async {
-    final m = Api();
-    m.gets['$_p/ops/scenarios'] = {'scenarios': [_scen('s2'), _scen('s1', supersededBy: 's2', current: false)]};
-    m.gets['$_p/ops/scenarios/s1/interpretation'] = {
-      'rec_run_id': 'r1', 'status': 'diterbitkan', 'stale': true, 'superseded_by': 's2', 'hold_reason': null, 'data_question': null,
-      'recommendations': [{'stage': 'diterbitkan', 'summary': 'Laba B tetap positif.', 'claims': [], 'actions': [], 'assumptions': []}],
-      'reviews': [{'attempt': 1, 'status': 'selesai', 'verdict': 'lolos', 'reasons': []}],
-    };
-    await _open(t, m, 'Simulasi');
-    expect(find.textContaining('Digantikan'), findsWidgets);
-    await t.tap(find.text('Buka').last);
-    await _settle(t);
-    expect(find.textContaining('Tafsiran usang'), findsOneWidget);
-    expect(find.text('Laba B tetap positif.'), findsOneWidget);
-  });
-
   testWidgets('tab dapat dipindah dengan keyboard dan tidak ada teks segera hadir', (t) async {
     final m = Api();
     await _open(t, m, 'Simulasi');
     expect(find.textContaining('segera hadir'), findsNothing);
-    expect(find.text('Hitung'), findsOneWidget);
+    expect(find.text('Simulasikan kenaikan harga'), findsOneWidget);
   });
 
-  testWidgets('T8b: membuka skenario lama mengisi kolom dari inputnya dan revisi memakai input itu', (t) async {
+  testWidgets('15.000 + 2.000: label harga baru langsung, satu kolom isian, tidak ada pilihan arah', (t) async {
     final m = Api();
-    final s1 = _scen('s1')
-      ..['inputs'] = {'direction': 'Turun', 'a': {'units': '100'}, 'b': {'price': '9000', 'units': '120'}, 'variable_cost': '6000', 'fixed_cost': '250000', 'period': 'bulan'};
-    m.gets['$_p/ops/scenarios'] = {'scenarios': [s1]};
-    m.calcReply = s1['result'];
-    m.reviseReply = _scen('s2');
     await _open(t, m, 'Simulasi');
-    await t.enterText(find.byKey(const ValueKey('f-b-units')), '5'); // "angka terakhir yang diubah"
-    await t.tap(find.text('Buka'));
-    await _settle(t);
-    String val(String k) => t.widget<TextField>(find.byKey(ValueKey(k))).controller!.text;
-    expect(val('f-b-price'), '9000');
-    expect(val('f-a-units'), '100');
-    expect(val('f-b-units'), '120');
-    expect(val('f-vc'), '6000');
-    expect(val('f-fc'), '250000');
-    await t.tap(find.text('Hitung'));
-    await _settle(t);
-    await t.tap(find.text('Simpan revisi'));
-    await _settle(t);
-    expect(m.posts.last.url.path, endsWith('/ops/scenarios/s1/revise'));
-    expect(((jsonDecode(m.posts.last.body) as Map)['b'] as Map)['units'], '120');
-    // T8c: the same result is not offered for saving again until an input changes
-    expect(t.widget<OutlinedButton>(find.ancestor(of: find.text('Simpan skenario'), matching: find.byType(OutlinedButton))).onPressed, isNull);
-    expect(find.text('Hasil ini sudah tersimpan. Ubah angka untuk menyimpan lagi.'), findsOneWidget);
-    await t.enterText(find.byKey(const ValueKey('f-b-units')), '121');
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Kenaikan harga per unit (Rp)'), findsOneWidget);
+    expect(find.text('Tetap'), findsNothing);
+    expect(find.text('Simulasikan kenaikan harga'), findsOneWidget);
+    expect(find.byKey(const Key('live-new-price')), findsNothing);
+    await t.enterText(find.byKey(const ValueKey('f-increase')), '2.000');
     await t.pump();
-    expect(t.widget<OutlinedButton>(find.ancestor(of: find.text('Simpan skenario'), matching: find.byType(OutlinedButton))).onPressed, isNotNull);
+    expect(find.text('Harga baru Rp12.000 per bungkus'), findsOneWidget); // 10.000 aktif + 2.000
+    await t.enterText(find.byKey(const ValueKey('f-increase')), '2000');
+    await t.pump();
+    expect(find.text('Harga baru Rp12.000 per bungkus'), findsOneWidget);
+  });
+
+  testWidgets('isian kosong, negatif, dan tidak valid ditolak sebelum memanggil server', (t) async {
+    final m = Api();
+    await _open(t, m, 'Simulasi');
+    for (final (text, msg) in [('', 'Isi kenaikan harga per unit.'), ('-5', 'Kenaikan harga tidak boleh negatif.'), ('2000,5', 'Masukkan angka rupiah utuh, mis. 2000 atau 2.000.'), ('abc', 'Masukkan angka rupiah utuh, mis. 2000 atau 2.000.')]) {
+      await t.enterText(find.byKey(const ValueKey('f-increase')), text);
+      await t.tap(find.text('Simulasikan kenaikan harga'));
+      await _settle(t);
+      expect(find.text(msg), findsOneWidget, reason: text);
+    }
+    expect(m.posts, isEmpty);
+    expect(parseIncrease('Rp 2.000').$1, 2000);
+    expect(parseIncrease('0').$1, 0);
+  });
+
+  testWidgets('hasil: dua kolom, tiga baris utama, kalimat trade-off, dasar perhitungan, dan tanpa biaya ada tautan Dataset Usaha', (t) async {
+    final m = Api();
+    m.impactReply = _impact(cost: false, sens: false);
+    await _open(t, m, 'Simulasi');
+    await t.enterText(find.byKey(const ValueKey('f-increase')), '2000');
+    await t.tap(find.text('Simulasikan kenaikan harga'));
+    await _settle(t);
+    expect(jsonDecode(m.posts.last.body), {'increase': 2000});
+    expect(m.posts.last.url.path, endsWith('/ops/whatif/price-increase'));
+    expect(find.text('Dampak dalam 7 hari'), findsOneWidget);
+    expect(find.text('Harga sekarang'), findsOneWidget);
+    expect(find.text('Harga baru'), findsOneWidget);
+    expect(find.text('Perkiraan unit terjual'), findsOneWidget);
+    expect(find.text('Perubahan unit'), findsOneWidget);
+    expect(find.text('Omzet'), findsOneWidget); // biaya belum ada: omzet, bukan laba
+    expect(find.textContaining('Estimasi laba'), findsNothing);
+    expect(find.text('Belum bisa diperkirakan'), findsOneWidget);
+    expect(find.textContaining('boleh turun sampai 11 unit'), findsOneWidget);
+    expect(find.textContaining('Alasan belum ada perkiraan unit: Riwayat harga belum bervariasi'), findsOneWidget);
+    expect(find.text('Lengkapi Dataset Usaha'), findsOneWidget);
+    await t.tap(find.text('Dasar perhitungan'));
+    await _settle(t);
+    expect(find.byKey(const Key('basis')), findsOneWidget);
+    expect(find.textContaining('Biaya per unit: belum ada'), findsOneWidget);
+    await t.tap(find.text('Lengkapi Dataset Usaha'));
+    await _settle(t);
+    expect(find.text('Dataset usaha'), findsWidgets); // the Connect screen's dataset card
+  });
+
+  testWidgets('sensitivitas dipakai: laba sebelum biaya tetap, perubahan persen dan rentang', (t) async {
+    final m = Api();
+    m.impactReply = _impact(cost: true, sens: true);
+    await _open(t, m, 'Simulasi');
+    await t.enterText(find.byKey(const ValueKey('f-increase')), '2000');
+    await t.tap(find.text('Simulasikan kenaikan harga'));
+    await _settle(t);
+    expect(find.text('Estimasi laba (sebelum biaya tetap)'), findsOneWidget);
+    expect(find.text('Rp420.000'), findsOneWidget);
+    expect(find.textContaining('-17 unit (-24,3%)'), findsOneWidget);
+    expect(find.textContaining('rentang 48–58'), findsOneWidget);
+    expect(find.text('Lengkapi Dataset Usaha'), findsNothing);
+    expect(find.textContaining('prediksi'), findsNothing);
+  });
+
+  testWidgets('prakiraan tidak tersedia: alasan dan harga saja, tanpa angka karangan', (t) async {
+    final m = Api();
+    m.impactReply = {'price_old': 10000, 'price_new': 12000, 'forecast': {'available': false, 'reason': 'Baru 10 hari lengkap berurutan.'}, 'old': null, 'new': null, 'cost': {'known': false}};
+    await _open(t, m, 'Simulasi');
+    await t.enterText(find.byKey(const ValueKey('f-increase')), '2000');
+    await t.tap(find.text('Simulasikan kenaikan harga'));
+    await _settle(t);
+    expect(find.textContaining('Baru 10 hari lengkap berurutan.'), findsOneWidget);
+    expect(find.text('Perkiraan unit terjual'), findsNothing);
+  });
+
+  testWidgets('penjelasan AI: Pro menampilkan teks, kegagalan menyisakan angka; Gratis melihat ProLock', (t) async {
+    final m = Api();
+    m.impactReply = _impact(cost: true, sens: true);
+    await _open(t, m, 'Simulasi');
+    await t.enterText(find.byKey(const ValueKey('f-increase')), '2000');
+    await t.tap(find.text('Simulasikan kenaikan harga'));
+    await _settle(t);
+    m.explainReply = {'explanation': 'Unit turun tetapi laba naik.', 'reason': null};
+    await t.tap(find.text('Jelaskan dengan AI'));
+    await _settle(t);
+    expect(find.text('Unit turun tetapi laba naik.'), findsOneWidget);
+    m.explainReply = {'explanation': null, 'reason': 'Layanan AI tidak merespons tepat waktu.'};
+    await t.tap(find.text('Jelaskan dengan AI'));
+    await _settle(t);
+    expect(find.textContaining('Penjelasan AI belum tersedia: Layanan AI tidak merespons'), findsOneWidget);
+    expect(find.text('Estimasi laba (sebelum biaya tetap)'), findsOneWidget); // numbers stay
+  });
+
+  testWidgets('paket Gratis: simulasi tetap jalan, penjelasan AI terkunci', (t) async {
+    final m = Api();
+    m.impactReply = _impact(cost: true, sens: true);
+    m.plan = 'gratis';
+    await _open(t, m, 'Simulasi');
+    await t.enterText(find.byKey(const ValueKey('f-increase')), '2000');
+    await t.tap(find.text('Simulasikan kenaikan harga'));
+    await _settle(t);
+    expect(find.byKey(const Key('pro-lock')), findsOneWidget);
+    expect(find.text('Jelaskan dengan AI'), findsNothing);
+    expect(find.text('Estimasi laba (sebelum biaya tetap)'), findsOneWidget);
   });
 }
