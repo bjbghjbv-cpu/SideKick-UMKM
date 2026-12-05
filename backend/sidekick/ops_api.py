@@ -751,8 +751,8 @@ def mount_ops(app: FastAPI, *, pool, authed, require_member, product_path, lock,
                 f"FROM %s::uuid AND unit_price IS NOT NULL AND units>0 AND {od.COUNTED}", (p, vid))]
             est = pi.estimate(*pi.daily_series(cal, rows))
         ds_rows = []
-        for d in c.execute("SELECT id, file_name FROM business_datasets WHERE business_id=%s ORDER BY created_at, id", (b,)).fetchall():
-            ds_rows += [{**r, "dataset": str(d["id"]), "file": d["file_name"]} for r in dataset.rows_from_db(
+        for d in c.execute("SELECT id, file_name, created_at FROM business_datasets WHERE business_id=%s ORDER BY created_at, id", (b,)).fetchall():
+            ds_rows += [{**r, "dataset": str(d["id"]), "file": d["file_name"], "created_at": d["created_at"].isoformat()} for r in dataset.rows_from_db(
                 c.execute("SELECT row_no, raw FROM dataset_rows WHERE dataset_id=%s ORDER BY row_no", (d["id"],)))]
         cost = pi.dataset_cost(ds_rows, ver["name"], vname)
         out = pi.compute(price_old=price, increase=body.increase, unit=unit, forecast=fc, est=est, cost=cost,

@@ -222,6 +222,7 @@ class _Result extends StatelessWidget {
         const SizedBox(height: 8),
         SoftCard(key: const Key('tradeoff'), tint: true, child: Text('${res['sentence']}', style: ts(14, FontWeight.w600))),
       ],
+      if (cost['known'] == true && cost['note'] != null) Padding(key: const Key('cost-note'), padding: const EdgeInsets.only(top: 8), child: Text('Biaya per unit ${rupiah('${cost['value']}')}. ${cost['note']}', style: ts(12, FontWeight.w500, Tok.sub))),
       if (sens != null && sens['status'] == 'belum_cukup' && sens['reason'] != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Alasan belum ada perkiraan unit: ${sens['reason']}', style: ts(12, FontWeight.w500, Tok.sub))),
       if (res['range_note'] != null) Padding(padding: const EdgeInsets.only(top: 8), child: Notice('${res['range_note']}', error: false)),
       if (cost['known'] != true) ...[
@@ -239,7 +240,9 @@ class _Result extends StatelessWidget {
     final lines = <String>[
       'Sumber: ${res['basis']?['origin'] ?? 'Data Aktual'}. Biaya tetap: ${(res['fixed_cost'] as Map)['known'] == true ? rupiah('${(res['fixed_cost'] as Map)['value']}') : '${(res['fixed_cost'] as Map)['reason']}'}',
       'Prakiraan 7 hari: data penjualan sampai ${fmtDate(fc['cutoff'])}, ${fc['eligible_days']} hari lengkap berurutan sejak ${fmtDate(fc['run_start'])}. Metode: ${fc['method']}.',
-      cost['known'] == true ? 'Biaya per unit ${rupiah('${cost['value']}')} dari Dataset Usaha${src?['dataset'] == null ? '' : ' "${src!['dataset']}"'} baris ${src?['row']}. Kolom laba dan margin tidak dipakai.' : 'Biaya per unit: belum ada. ${cost['reason'] ?? ''}',
+      cost['known'] == true
+          ? 'Biaya per unit ${rupiah('${cost['value']}')} dari Dataset Usaha. ${cost['note'] ?? 'Baris ${src?['row']}${src?['dataset'] == null ? '' : ' di "${src!['dataset']}"'}.'} Kolom laba dan margin tidak dipakai.'
+          : 'Biaya per unit: belum ada. ${cost['reason'] ?? ''}',
       if (sens != null && sens['status'] == 'dipakai')
         'Sensitivitas harga dari riwayat produk ini: ${sens['method']}; ${sens['n_days']} hari terjual berharga (${sens['excluded_zero_days']} hari nol dikecualikan); '
             'β ${(sens['beta'] as num).toStringAsFixed(2)}, rentang 90% ${(sens['ci90'] as List).map((e) => (e as num).toStringAsFixed(2)).join(' sampai ')}; '

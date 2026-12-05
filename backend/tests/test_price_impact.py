@@ -137,10 +137,17 @@ def test_dataset_cost_matching_rules():
     assert ok["known"] and ok["value"] == 9000 and ok["source"]["row"] == 1
     assert not pi.dataset_cost(rows, "Kopi")["known"]                                  # no substring match
     assert not pi.dataset_cost([{"row": 1, "bisnis": "Teh", "profit": D(5), "margin": D("0.5")}], "Teh")["known"]   # profit is not cost
-    amb = pi.dataset_cost(rows + [{"row": 3, "bisnis": "Kopi Susu Botol", "biaya": D(8000)}], "Kopi Susu Botol")
-    assert not amb["known"] and "berbeda" in amb["reason"]
-    same = pi.dataset_cost(rows + [{"row": 3, "bisnis": "Kopi Susu Botol", "biaya": D(9000)}], "Kopi Susu Botol")
-    assert same["known"]
+    many = pi.dataset_cost(rows + [{"row": 3, "bisnis": "Kopi Susu Botol", "biaya": D(8000)}, {"row": 4, "bisnis": "kopi susu botol", "biaya": D(11000)}], "Kopi Susu Botol")
+    assert many["known"] and many["value"] == 9000 and many["source"]["kind"] == "median" and many["source"]["matched_rows"] == 3
+    assert "Median dari 3 baris (Rp8.000–Rp11.000)" in many["note"] and "pilih satu" not in many["note"]
+    even = pi.dataset_cost([{"row": 1, "bisnis": "A", "biaya": D(1000)}, {"row": 2, "bisnis": "A", "biaya": D(2000)}], "A")
+    assert even["value"] == 1500
+    single = pi.dataset_cost(rows + [{"row": 3, "bisnis": "Kopi Susu Botol", "biaya": D(9000)}], "Kopi Susu Botol")
+    assert single["known"] and single["source"]["kind"] == "tunggal" and single["note"] is None
+    old = [{"row": 1, "bisnis": "A", "biaya": D(1), "dataset": "d1", "created_at": "2026-01-01"}, {"row": 2, "bisnis": "A", "biaya": D(9), "dataset": "d1", "created_at": "2026-01-01"}]
+    new = [{"row": 1, "bisnis": "A", "biaya": D(500), "dataset": "d2", "created_at": "2026-02-01"}]
+    assert pi.dataset_cost(old + new, "A")["value"] == 500                               # newer dataset beats older multi-row one
+    assert pi.dataset_cost(old + [{"row": 1, "bisnis": "A", "dataset": "d2", "created_at": "2026-02-01"}], "A")["value"] == 5   # newer has no cost: older used
     assert not pi.dataset_cost(rows, "Kopi Susu Botol", "Besar")["known"]               # a variant needs its own row
 
 
@@ -212,6 +219,18 @@ def test_variant_prices_and_history_are_never_pooled(live, db):
     assert small["price_old"] == 15000 and small["sensitivity"]["status"] == "dipakai"                      # product price: Kecil has none
     assert small["variant"]["name"] == "Kecil" and big["old"]["units"] == 70
     post(live, a, pid, 1000, variant="bukan-uuid", expect=422)
+
+
+def test_api_newest_dataset_wins_and_multi_rows_use_the_median(live):
+    a, pid = setup_flat(live)
+    with_dataset(live, a, cost="1000", extra_rows=("1,Kopi Susu Botol,3000,15000", "2,Kopi Susu Botol,2000,15000"))
+    r = post(live, a, pid)
+    assert r["cost"]["value"] == 2000 and r["cost"]["source"]["kind"] == "median" and "Median dari 3 baris (Rp1.000–Rp3.000)" in r["cost"]["note"]
+    assert r["metric"] == "kontribusi" and r["old"]["contribution"] == 13000 * r["old"]["units"]
+    body = "id,bisnis,biaya,harga\n0,Kopi Susu Botol,9000,15000\n"
+    assert ds(live, a, body.encode(), "confirm").status_code in (200, 201)
+    r = post(live, a, pid)
+    assert r["cost"]["value"] == 9000 and r["cost"]["source"]["kind"] == "tunggal" and r["cost"]["note"] is None
 
 
 def test_cost_of_another_business_is_never_used_and_other_workspace_is_refused(live):

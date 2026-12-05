@@ -260,6 +260,24 @@ void main() {
     expect(find.textContaining('prediksi'), findsNothing);
   });
 
+  testWidgets('biaya dari median beberapa baris: catatan median tampil dan masuk dasar perhitungan', (t) async {
+    final m = Api();
+    final r = _impact(cost: true, sens: true);
+    (r['cost'] as Map)['source'] = {'dataset': 'dataset.csv', 'row': null, 'kind': 'median', 'matched_rows': 18, 'min': 1019, 'max': 2980};
+    (r['cost'] as Map)['note'] = 'Median dari 18 baris (Rp1.019–Rp2.980) di dataset.csv: beberapa baris bernama sama dengan biaya berbeda, jadi dipakai nilai tengahnya.';
+    m.impactReply = r;
+    await _open(t, m, 'Simulasi');
+    await t.enterText(find.byKey(const ValueKey('f-increase')), '2000');
+    await t.tap(find.text('Simulasikan kenaikan harga'));
+    await _settle(t);
+    expect(find.byKey(const Key('cost-note')), findsOneWidget);
+    expect(find.textContaining('Median dari 18 baris (Rp1.019–Rp2.980)'), findsOneWidget);
+    expect(find.textContaining('pilih satu'), findsNothing);
+    await t.tap(find.text('Dasar perhitungan'));
+    await _settle(t);
+    expect(find.textContaining('Median dari 18 baris'), findsNWidgets(2));
+  });
+
   testWidgets('prakiraan tidak tersedia: alasan dan harga saja, tanpa angka karangan', (t) async {
     final m = Api();
     m.impactReply = {'price_old': 10000, 'price_new': 12000, 'forecast': {'available': false, 'reason': 'Baru 10 hari lengkap berurutan.'}, 'old': null, 'new': null, 'cost': {'known': false}};

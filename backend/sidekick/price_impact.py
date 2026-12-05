@@ -137,13 +137,22 @@ def dataset_cost(rows: list[dict], name: str, variant: str | None = None) -> dic
     with_cost = [r for r in hits if r.get("biaya") is not None]
     if not with_cost:
         return {"known": False, "value": None, "source": None, "reason": "Baris Dataset Usaha untuk produk ini tidak punya biaya per unit."}
-    vals = {Decimal(r["biaya"]) for r in with_cost}
-    if len(vals) > 1:
-        return {"known": False, "value": None, "source": None,
-                "reason": f"Dataset Usaha memuat {len(with_cost)} baris dengan biaya per unit berbeda untuk produk ini; pilih satu."}
-    r = with_cost[0]
-    return {"known": True, "value": vals.pop(), "reason": None,
-            "source": {"dataset": r.get("file"), "dataset_id": r.get("dataset"), "row": r["row"], "matched_rows": len(with_cost)}}
+    # newest dataset that has a matching row with a cost wins; older datasets are ignored
+    newest = max(with_cost, key=lambda r: (str(r.get("created_at") or ""), str(r.get("dataset") or ""))).get("dataset")
+    use = [r for r in with_cost if r.get("dataset") == newest]
+    vals = sorted(Decimal(r["biaya"]) for r in use)
+    f = use[0]
+    src = {"dataset": f.get("file"), "dataset_id": newest, "row": f["row"], "matched_rows": len(use), "kind": "tunggal"}
+    note = None
+    if vals[0] != vals[-1]:
+        mid = len(vals) // 2
+        value = vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+        src.update(kind="median", row=None, min=rp(vals[0]), max=rp(vals[-1]))
+        note = (f"Median dari {len(use)} baris ({fmt(rp(vals[0]))}–{fmt(rp(vals[-1]))}) di {f.get('file') or 'dataset'}: "
+                "beberapa baris bernama sama dengan biaya berbeda, jadi dipakai nilai tengahnya.")
+    else:
+        value = vals[0]
+    return {"known": True, "value": value, "reason": None, "source": src, "note": note}
 
 
 # ---- the comparison ----------------------------------------------------------------------------------------------
