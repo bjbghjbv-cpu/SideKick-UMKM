@@ -223,48 +223,47 @@ def mount_postrelease(app: FastAPI, *, pool, authed, require_member, product_pat
                                          ctx.user_id, Jsonb(used_map) if used_map is not None else None,
                                          table[0][1].get("__delim__"))).fetchone()["id"]
         versions_by_no = {v["version_no"]: v["id"] for v in versions(c, p)}
+        # batched (pipeline round trips): one statement per kind, same ON CONFLICT DO NOTHING + product lock as before
+        ins, batch = None, []
         for r in rows:
-            c.execute("INSERT INTO import_rows (business_id, import_id, row_no, status, reason, raw) VALUES (%s,%s,%s,%s,%s,%s)",
-                      (b, imp, r.no, r.status, r.reason, Jsonb(raws[r.no]) if r.no in raws else None))
             if r.status != "diterima":
                 continue
+            x = r.rec
             if kind == "transaksi":
-                x = r.rec
-                n = c.execute(
-                    "INSERT INTO transactions (business_id, product_id, product_variant_id, import_id, row_no, sold_on, units, unit, "
-                    "unit_price, external_id, dedupe_key, stockout, zero_confirmed, origin, till, replaces_day) VALUES "
-                    "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (product_id, dedupe_key) DO NOTHING",
-                    (b, p, x["variant_id"], imp, r.no, x["sold_on"], x["units"], x["unit"], x["unit_price"], x["external_id"],
-                     r.key, x["stockout"], x["zero_confirmed"], origin, till, x["replaces"])).rowcount
+                ins = ("INSERT INTO transactions (business_id, product_id, product_variant_id, import_id, row_no, sold_on, units, unit, "
+                       "unit_price, external_id, dedupe_key, stockout, zero_confirmed, origin, till, replaces_day) VALUES "
+                       "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (product_id, dedupe_key) DO NOTHING")
+                batch.append((b, p, x["variant_id"], imp, r.no, x["sold_on"], x["units"], x["unit"], x["unit_price"], x["external_id"],
+                              r.key, x["stockout"], x["zero_confirmed"], origin, till, x["replaces"]))
             elif kind == "stok":
-                x = r.rec
-                n = c.execute(
-                    "INSERT INTO stock_snapshots (business_id, product_id, product_variant_id, import_id, measured_at, quantity, unit, "
-                    "stockout, dedupe_key, origin) VALUES (%s,%s,%s,%s,(%s::date::timestamp AT TIME ZONE 'UTC'),%s,%s,%s,%s,%s) ON CONFLICT (product_id, dedupe_key) DO NOTHING",
-                    (b, p, x["variant_id"], imp, x["measured_on"], x["quantity"], x["unit"], x["stockout"], r.key, origin)).rowcount
+                ins = ("INSERT INTO stock_snapshots (business_id, product_id, product_variant_id, import_id, measured_at, quantity, unit, "
+                       "stockout, dedupe_key, origin) VALUES (%s,%s,%s,%s,(%s::date::timestamp AT TIME ZONE 'UTC'),%s,%s,%s,%s,%s) "
+                       "ON CONFLICT (product_id, dedupe_key) DO NOTHING")
+                batch.append((b, p, x["variant_id"], imp, x["measured_on"], x["quantity"], x["unit"], x["stockout"], r.key, origin))
             elif kind == "pasokan":
-                x = r.rec
-                n = c.execute(
-                    "INSERT INTO confirmed_supply (business_id, product_id, product_variant_id, import_id, arrives_at, quantity, unit, "
-                    "zero_confirmed, dedupe_key, origin) VALUES (%s,%s,%s,%s,(%s::date::timestamp AT TIME ZONE 'UTC'),%s,%s,%s,%s,%s) ON CONFLICT (product_id, dedupe_key) DO NOTHING",
-                    (b, p, x["variant_id"], imp, x["arrives_on"], x["quantity"], x["unit"], x["zero_confirmed"], r.key, origin)).rowcount
+                ins = ("INSERT INTO confirmed_supply (business_id, product_id, product_variant_id, import_id, arrives_at, quantity, unit, "
+                       "zero_confirmed, dedupe_key, origin) VALUES (%s,%s,%s,%s,(%s::date::timestamp AT TIME ZONE 'UTC'),%s,%s,%s,%s,%s) "
+                       "ON CONFLICT (product_id, dedupe_key) DO NOTHING")
+                batch.append((b, p, x["variant_id"], imp, x["arrives_on"], x["quantity"], x["unit"], x["zero_confirmed"], r.key, origin))
             elif kind == "pemakaian":
-                x = r.rec
-                n = c.execute(
-                    "INSERT INTO usage_metrics (business_id, product_id, product_variant_id, import_id, measured_on, peak_usage, capacity, "
-                    "usage_unit, capacity_unit, dedupe_key, origin) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (product_id, dedupe_key) DO NOTHING",
-                    (b, p, x["variant_id"], imp, x["measured_on"], x["peak_usage"], x["capacity"], x["usage_unit"], x["capacity_unit"],
-                     r.key, origin)).rowcount
+                ins = ("INSERT INTO usage_metrics (business_id, product_id, product_variant_id, import_id, measured_on, peak_usage, capacity, "
+                       "usage_unit, capacity_unit, dedupe_key, origin) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                       "ON CONFLICT (product_id, dedupe_key) DO NOTHING")
+                batch.append((b, p, x["variant_id"], imp, x["measured_on"], x["peak_usage"], x["capacity"], x["usage_unit"],
+                              x["capacity_unit"], r.key, origin))
             else:
-                x = r.rec
-                n = c.execute(
-                    "INSERT INTO customer_reviews (business_id, product_id, version_id, source, source_id, import_ref, role, "
-                    "reviewed_on, body, reason_not_buying, origin, import_id, row_ref) VALUES "
-                    "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-                    (b, p, versions_by_no.get(x["version_no"]), x["source"], x["source_id"], x["import_ref"], x["role"],
-                     x["reviewed_on"], x["body"], x["reason"], origin, imp, f"{imp}#{r.no}")).rowcount
-            if n != 1:  # cannot happen under the product lock; never write a count that is wrong
-                raise RuntimeError("impor bersaing terdeteksi")
+                ins = ("INSERT INTO customer_reviews (business_id, product_id, version_id, source, source_id, import_ref, role, "
+                       "reviewed_on, body, reason_not_buying, origin, import_id, row_ref) VALUES "
+                       "(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING")
+                batch.append((b, p, versions_by_no.get(x["version_no"]), x["source"], x["source_id"], x["import_ref"], x["role"],
+                              x["reviewed_on"], x["body"], x["reason"], origin, imp, f"{imp}#{r.no}"))
+        with c.cursor() as cur:
+            cur.executemany("INSERT INTO import_rows (business_id, import_id, row_no, status, reason, raw) VALUES (%s,%s,%s,%s,%s,%s)",
+                            [(b, imp, r.no, r.status, r.reason, Jsonb(raws[r.no]) if r.no in raws else None) for r in rows])
+            if batch:
+                cur.executemany(ins, batch)
+                if cur.rowcount != len(batch):  # cannot happen under the product lock; never write a count that is wrong
+                    raise RuntimeError("impor bersaing terdeteksi")
         out.update(written=True, import_id=str(imp), data_revision=rev)
         return out
 

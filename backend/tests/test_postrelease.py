@@ -869,3 +869,21 @@ def test_r4_same_file_twice_saves_zero_and_manual_does_not_duplicate(live, db):
     assert manual(live, a, pid, [row], kind="transaksi").json()["accepted"] == 1
     assert manual(live, a, pid, [row], kind="transaksi").json()["accepted"] == 0
     assert count(db, "transactions", pid) == 6
+
+
+def test_f6_5000_row_import_saves_what_the_preview_counted_and_reimport_inserts_none(live, db):
+    from datetime import date, timedelta
+    a = register(live)
+    pid = product(live, a, SUP)
+    day0 = date(2026, 1, 1)
+    rows = [[f"T{i}", str(day0 + timedelta(days=i % 300)), "", str(1 + i % 7), "kemasan", "10000"] for i in range(5000)]
+    data = tx_file(rows)
+    pre = imp(live, a, pid, data, confirm=False).json()
+    assert pre["accepted"] == 5000 and not pre["written"]
+    saved = imp(live, a, pid, data).json()
+    assert saved["written"] and saved["accepted"] == pre["accepted"]
+    assert count(db, "transactions", pid) == 5000 == saved["accepted"]
+    again = imp(live, a, pid, data).json()
+    assert again["accepted"] == 0 and again["duplicate"] == 5000
+    assert count(db, "transactions", pid) == 5000
+    assert sql(db, "SELECT count(*) FROM import_rows WHERE import_id=%s", saved["import_id"])[0][0] == 5000
