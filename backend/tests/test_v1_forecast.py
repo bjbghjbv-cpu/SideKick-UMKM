@@ -249,12 +249,18 @@ def test_stored_forecast_follows_the_business_local_day(live, monkeypatch):
     assert [v["date"] for v in f["values"]] == [str(nxt + timedelta(days=i)) for i in range(1, 8)]
 
 
-def test_same_data_on_another_day_does_not_return_a_forecast_with_past_dates(live, monkeypatch):
+def test_same_data_on_another_day_stores_a_new_forecast_with_current_dates_and_keeps_the_old_one(live, monkeypatch):
     a, pid = fresh(live)
     put(live, a, pid, run_of(30, d(1)))
-    assert stored(live, a, pid).status_code == 201
+    first = stored(live, a, pid)
+    assert first.status_code == 201
+    assert stored(live, a, pid).status_code == 200                      # same data, same day: the same forecast
     nxt = T + timedelta(days=2)
     monkeypatch.setattr("sidekick.store.local_day",
                         lambda tz, now=None: (nxt, datetime.combine(nxt + timedelta(days=1), time.min, tzinfo=timezone.utc)))
     r = stored(live, a, pid)
-    assert r.status_code == 409 and r.json()["code"] == "forecast_outdated"
+    assert r.status_code == 201, r.text                                  # no new sales needed
+    assert [v["date"] for v in r.json()["values"]] == [str(nxt + timedelta(days=i)) for i in range(1, 8)]
+    assert r.json()["forecast_id"] != first.json()["forecast_id"]
+    old = live.get(f"{ob(a, pid)}/forecasts/{first.json()['forecast_id']}", headers=a["h"]).json()
+    assert old["values"] == first.json()["values"]                      # history untouched (the table is append-only)

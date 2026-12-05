@@ -313,23 +313,21 @@ def mount_ops(app: FastAPI, *, pool, authed, require_member, product_path, lock,
         if not fc or not fc.available:
             raise _err(409, (fc.reason if fc else "Belum ada data penjualan.") + " Prakiraan tidak dibuat.", code="forecast_unavailable",
                        eligible_days=fc.eligible_days if fc else 0, cutoff=str(fc.cutoff) if fc else None)
+        anchor = today_of(c, b) if horizon == sales.HORIZON else fc.cutoff   # the day T the 7 dates start after
         rev = od.sales_revision(c, p, vid)
         series = [[str(d), str(v)] for d, v in od.demand_values(fc)]
         origin = "Data Demo" if biz(c, b)["is_demo"] else "Data Aktual"
         row = c.execute(
             "INSERT INTO sales_forecasts (business_id, product_id, product_variant_id, cutoff, horizon, unit, method, eligible_days, "
-            "run_start, series, data_revision, sources, origin, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb,%s,%s) "
+            "run_start, series, data_revision, sources, origin, created_by, anchor_on) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb,%s,%s,%s) "
             "ON CONFLICT DO NOTHING RETURNING *",
             (b, p, vid, fc.cutoff, horizon, unit, fc.method, fc.eligible_days, fc.run_start, _jd(series), rev,
              _jd({"import_ids": meta["import_ids"], "first": meta["first"], "last": meta["last"], "quality": od.quality(cal)}),
-             origin, uid)).fetchone()
+             origin, uid, anchor)).fetchone()
         if row:
             return {"row": row, "created": True}
         row = c.execute("SELECT * FROM sales_forecasts WHERE product_id=%s AND product_variant_id IS NOT DISTINCT FROM %s::uuid "
-                        "AND cutoff=%s AND horizon=%s AND data_revision=%s", (p, vid, fc.cutoff, horizon, rev)).fetchone()
-        if [d for d, _ in series] != [d for d, _ in row["series"]]:  # same data stored on an earlier day: its dates are now past
-            raise _err(409, "Prakiraan untuk data ini dibuat pada hari lain dan tanggalnya sudah lewat. Tambahkan penjualan terbaru "
-                            "agar prakiraan 7 hari ke depan bisa dibuat ulang.", code="forecast_outdated")
+                        "AND cutoff=%s AND horizon=%s AND data_revision=%s AND anchor_on=%s", (p, vid, fc.cutoff, horizon, rev, anchor)).fetchone()
         return {"row": row, "created": False}
 
     @app.get("/businesses/{b}/products/{p}/ops/forecasts")
