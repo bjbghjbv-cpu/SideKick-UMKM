@@ -580,6 +580,57 @@ void main() {
       expect(m.posts.length, 1);
     });
 
+    testWidgets('F4: a retry after a lost reply reuses the same Idempotency-Key (no duplicate decision)', (t) async {
+      _size(t, 390, 4000);
+      final m = conflict();
+      var first = true;
+      final ok = m.onPost['$_base/decisions']!;
+      m.onPost['$_base/decisions'] = (r) {
+        if (first) {
+          first = false;
+          throw Exception('connection lost');
+        }
+        return ok(r);
+      };
+      await t.pumpWidget(_host(_app(m), const ReadinessScreen()));
+      await _settle(t);
+      await chip(t, 'tahan');
+      await save(t);
+      expect(find.textContaining('belum tercatat'), findsOneWidget);
+      await save(t);
+      expect(m.posts.length, 2);
+      expect(m.posts[0].headers['Idempotency-Key'], isNotEmpty);
+      expect(m.posts[1].headers['Idempotency-Key'], m.posts[0].headers['Idempotency-Key']);
+      expect(find.textContaining('tercatat. Status kesiapan tidak berubah'), findsOneWidget);
+    });
+
+    testWidgets('F4: Save pressed twice while the conflict dialog is open is ignored (not read as Cancel); confirm saves once', (t) async {
+      _size(t, 390, 4000);
+      final m = conflict();
+      final app = _app(m);
+      await t.pumpWidget(_host(app, const ReadinessScreen()));
+      await _settle(t);
+      await chip(t, 'luncurkan');
+      await t.tap(find.text('Tetap pilih Luncurkan'));
+      await closed(t);
+      m.gets['$_base/readiness'] = _readiness(status: 'Revisi Dulu', missing: ['Kriteria pemilik untuk versi ini']);
+      app.reviewFor(app.products.first, 1).load();
+      await _settle(t);
+      await _settle(t);
+      await t.ensureVisible(find.text('Catat keputusan'));
+      final onSave = t.widget<PrimaryButton>(find.byType(PrimaryButton).last).onPressed!;
+      onSave();
+      onSave();
+      await _settle(t);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(selected(t, 'luncurkan'), isTrue); // the second press did not cancel the choice
+      await t.tap(find.text('Tetap pilih Luncurkan'));
+      await closed(t);
+      await _settle(t);
+      expect(m.posts.length, 1);
+      expect(m.gets['$_base/readiness'], isNotNull); // status untouched by saving
+    });
+
     testWidgets('readiness reloaded with another status after confirming: the confirmation is evaluated again', (t) async {
       _size(t, 390, 4000);
       final m = conflict();

@@ -279,11 +279,16 @@ class ReviewCtl extends ChangeNotifier implements Closable {
   }
 
   /// Records the owner's decision. The status is NOT refreshed from it: a decision never changes status.
+  final _decisionKeys = <String, String>{}; // one Idempotency-Key per pending decision: a retry after a lost reply replays, never duplicates
+
   Future<String?> addDecision(String action, String? note) async {
     if (saving) return null;
     saving = true;
     notifyListeners();
     String? err;
+    final recId = (published ?? rec)?['rec_run_id'];
+    final sig = '$action|${note?.trim() ?? ''}|$recId';
+    final key = _decisionKeys.putIfAbsent(sig, newIdempotencyKey);
     try {
       await app.api.post(
         '$_ver/decisions',
@@ -293,13 +298,15 @@ class ReviewCtl extends ChangeNotifier implements Closable {
           // the recommendation the owner sees: the latest published one, which may be older than a failed attempt
           if ((published ?? rec) != null) 'rec_run_id': (published ?? rec)!['rec_run_id'],
         },
-        headers: {'Idempotency-Key': newIdempotencyKey()},
+        headers: {'Idempotency-Key': key},
       );
+      _decisionKeys.remove(sig);
       decisions = [for (final h in ((await app.api.get('$_ver/decisions')) as Json)['decisions'] as List) h as Json];
     } on NetworkFailure {
       err = 'Tidak dapat terhubung ke server. Keputusan belum tercatat.';
     } on ApiException catch (e) {
       err = e.message;
+      if (e.status < 500) _decisionKeys.remove(sig); // a definitive refusal: the next try is a new request
     }
     saving = false;
     notifyListeners();

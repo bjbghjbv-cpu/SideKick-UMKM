@@ -710,7 +710,7 @@ class _DecisionCardState extends State<_DecisionCard> {
   }
 
   Future<void> _save() async {
-    if (_sending) return;
+    if (_sending || _asking) return; // a conflict dialog is open: more taps are ignored, not read as Cancel
     final key = _choice!;
     final label = _label(key);
     if (label.isEmpty) {
