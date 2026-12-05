@@ -10,12 +10,11 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .contracts import CriticVerdict, Readiness
-from .roles import ContractError, _parse, parse_json  # noqa: F401  (re-exported for callers)
+from .roles import IDENTITY_KEYS, ContractError, _clean, _parse, parse_json  # noqa: F401  (re-exported for callers)
 
 log = logging.getLogger("sidekick.review")
 # Identity of the request context is never taken from the model: these keys are dropped from model output before
 # validation (the model sees them in `version` and may echo them). The target version always comes from the run.
-IDENTITY_KEYS = ("version_id", "version_no", "product_id", "business_id")
 
 REF_TYPES = ("pesaing", "reaksi", "pesan", "hipotesis", "uji_nyata", "kriteria", "hitungan", "ulasan", "skenario", "prakiraan",
              "rencana")
@@ -181,18 +180,6 @@ class ConsultInput(_In):
     evidence: list[dict[str, Any]]       # retrieved items; negative evidence is always present
     backend_facts: list[dict[str, Any]] = []   # numbers computed by the backend; the model must not restate other numbers
     readiness: dict[str, Any]
-
-
-def _clean(raw, version_id: str | None = None):
-    """Parse model output and drop harmless identity keys (top level only); other unknown fields still fail validation."""
-    data = parse_json(raw)
-    if isinstance(data, dict):
-        dropped = {k: data.pop(k) for k in IDENTITY_KEYS if k in data}
-        if dropped:
-            bad = version_id is not None and "version_id" in dropped and str(dropped["version_id"]) != str(version_id)
-            log.warning("model output carried identity fields %s (ignored)%s", sorted(dropped),
-                        "; its version_id differs from the request context" if bad else "")
-    return data
 
 
 def validate_reporting(raw, version_id: str | None = None) -> ReportingOutput:

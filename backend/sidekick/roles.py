@@ -4,6 +4,7 @@ Market Research Agent and Customer Simulation Agent (cohort, initial reaction, i
 Output is validated strictly; anything invalid raises ContractError and never reaches results.
 """
 import json
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -13,6 +14,8 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
 from .contracts import Attitude
+
+log = logging.getLogger("sidekick.review")
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
@@ -186,9 +189,25 @@ def parse_json(raw: str | dict | list) -> Any:
         raise ContractError([f"keluaran bukan JSON yang valid ({e.msg})"]) from None
 
 
+IDENTITY_KEYS = ("version_id", "version_no", "product_id", "business_id")
+
+
+def _clean(raw, version_id: str | None = None):
+    """Parse model output and drop harmless identity keys (top level only); other unknown fields still fail validation."""
+    data = parse_json(raw)
+    if isinstance(data, dict):
+        data = dict(data)  # never mutate the caller's object
+        dropped = {k: data.pop(k) for k in IDENTITY_KEYS if k in data}
+        if dropped:
+            bad = version_id is not None and "version_id" in dropped and str(dropped["version_id"]) != str(version_id)
+            log.warning("model output carried identity fields %s (ignored)%s", sorted(dropped),
+                        "; its version_id differs from the request context" if bad else "")
+    return data
+
+
 def _parse(model: type[BaseModel], raw) -> Any:
     try:
-        return model.model_validate(parse_json(raw))
+        return model.model_validate(_clean(raw))
     except ValidationError as e:
         raise ContractError([f"{'.'.join(str(x) for x in err['loc']) or 'isi'}: {err['msg']}"
                              for err in e.errors()]) from None
@@ -272,12 +291,15 @@ def validate_cohort(raw, count: int, forbidden: list[str] = ()) -> CohortOutput:
 def _check_ids(persona_id: str, expected: str, evidence_ids: list[str], valid_evidence: set[str],
                cohort_ids: set[str]) -> list[str]:
     problems = []
+    bad_ev = [e for e in dict.fromkeys(evidence_ids) if e not in valid_evidence]
     if persona_id not in cohort_ids:
-        problems.append(f"persona_id {persona_id} bukan bagian dari cohort produk ini")
+        problems.append("persona_id bukan bagian dari cohort produk ini")
     elif persona_id != expected:
-        problems.append(f"persona_id {persona_id} bukan persona yang diminta")
-    problems += [f"evidence_id {e} tidak ada untuk produk/versi ini" for e in dict.fromkeys(evidence_ids)
-                 if e not in valid_evidence]
+        problems.append("persona_id bukan persona yang diminta")
+    if bad_ev:
+        problems.append(f"{len(bad_ev)} evidence_id tidak ada untuk produk/versi ini")
+    if problems:  # raw ids go to the log only; the owner sees plain text
+        log.warning("model output rejected: persona=%s expected=%s unknown_evidence=%s", persona_id, expected, bad_ev)
     return problems
 
 
