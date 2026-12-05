@@ -15,11 +15,16 @@ const runningStatuses = {'antre', 'berjalan'};
 /// returning to the screen resumes the same run; the success acknowledgement is only set when this
 /// controller itself observed the run finishing, so it can never replay.
 class AnalysisCtl extends ChangeNotifier implements Closable {
-  AnalysisCtl(this.app, this.productId, this.versionNo, {this.pollEvery = const Duration(seconds: 2)});
+  AnalysisCtl(this.app, this.productId, this.versionNo, {this.pollEvery = const Duration(seconds: 2), this.maxPoll = const Duration(minutes: 12)});
   final AppState app;
   final String productId;
   final int versionNo;
   Duration pollEvery;
+  /// The server heals a dead run after 10 minutes; polling a still-"running" run beyond this stops instead of spinning forever.
+  final Duration maxPoll;
+  DateTime? _pollSince;
+  bool get pollingActive => _poll?.isActive ?? false;
+  bool pollGaveUp = false;
 
   Json? run, comps, reacts;
   ProductVersion? version;
@@ -69,6 +74,8 @@ class AnalysisCtl extends ChangeNotifier implements Closable {
 
   void attach() {
     _attached++;
+    _pollSince = null;
+    pollGaveUp = false;
     load();
   }
 
@@ -137,6 +144,7 @@ class AnalysisCtl extends ChangeNotifier implements Closable {
 
   void _ensurePolling() {
     if (_closed || _attached == 0 || !running || (_poll?.isActive ?? false)) return;
+    _pollSince ??= DateTime.now();
     _poll = Timer.periodic(pollEvery, (_) => _tick());
   }
 
@@ -146,8 +154,13 @@ class AnalysisCtl extends ChangeNotifier implements Closable {
     try {
       final wasRunning = running;
       run = await app.api.get('$_ver/analysis-run') as Json;
+      if (runningStatuses.contains(status) && DateTime.now().difference(_pollSince!) > maxPoll) {
+        _poll?.cancel();
+        pollGaveUp = true;
+      }
       if (!runningStatuses.contains(status)) {
         _poll?.cancel();
+        _pollSince = null;
         await _fetchResults();
         if (wasRunning && status == 'selesai' && offers.isNotEmpty) {
           celebrating = true;
@@ -158,7 +171,7 @@ class AnalysisCtl extends ChangeNotifier implements Closable {
           });
         }
       }
-      loadError = null;
+      loadError = pollGaveUp ? 'Analisis belum selesai dan server tidak memberi kabar baru. Muat ulang halaman ini atau coba lagi nanti.' : null;
     } on NetworkFailure {
       // a missed poll is not a failure; keep the last real state and try again
     } on ApiException catch (e) {
@@ -193,6 +206,7 @@ class AnalysisCtl extends ChangeNotifier implements Closable {
       _key = newIdempotencyKey();
     }
     starting = false;
+    _pollSince = null;
     if (terminal) await _fetchResults();
     notifyListeners();
     _ensurePolling();
@@ -218,6 +232,7 @@ class AnalysisCtl extends ChangeNotifier implements Closable {
       actionError = e.message;
     }
     busy = false;
+    _pollSince = null;
     notifyListeners();
     _ensurePolling();
   }
@@ -236,6 +251,7 @@ class AnalysisCtl extends ChangeNotifier implements Closable {
       actionError = e.message;
     }
     busy = false;
+    _pollSince = null;
     notifyListeners();
     _ensurePolling();
   }

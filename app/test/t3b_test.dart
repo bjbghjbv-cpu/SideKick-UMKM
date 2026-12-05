@@ -333,6 +333,31 @@ void main() {
     fresh.close();
   });
 
+  test('F1: polling stops once the run is failed, and the retry action is offered', () async {
+    final s = Srv()..run = _run('berjalan', steps: [_doneSteps.first]);
+    final ctl = AnalysisCtl(_app(s), 'p1', 1, pollEvery: const Duration(milliseconds: 20));
+    ctl.attach();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(ctl.pollingActive, isTrue);
+    s.run = _run('gagal', canRetry: true, reason: 'Proses analisis berhenti sebelum selesai');
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(ctl.pollingActive, isFalse);
+    expect(ctl.status, 'gagal');
+    expect(ctl.run!['can_retry'], true);
+    ctl.close();
+  });
+
+  test('F1: polling gives up when the server keeps reporting running past the bound', () async {
+    final s = Srv()..run = _run('berjalan', steps: [_doneSteps.first]);
+    final ctl = AnalysisCtl(_app(s), 'p1', 1, pollEvery: const Duration(milliseconds: 20), maxPoll: const Duration(milliseconds: 100));
+    ctl.attach();
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(ctl.pollingActive, isFalse);
+    expect(ctl.pollGaveUp, isTrue);
+    expect(ctl.loadError, contains('belum selesai'));
+    ctl.close();
+  });
+
   test('leaving and returning resumes the same run: no second POST', () async {
     final s = Srv()..run = _run('berjalan', steps: [_doneSteps.first]);
     final app = _app(s);

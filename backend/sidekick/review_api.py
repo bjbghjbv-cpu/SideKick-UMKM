@@ -241,6 +241,7 @@ def mount_review(app: FastAPI, *, pool, authed, require_member, product_path, lo
     @app.get("/businesses/{b}/products/{p}/versions/{n}/recommendation-run")
     def latest_rec(b: str, p: str, n: int, ctx=Depends(authed)):
         v = version_row(ctx, b, p, n)
+        rc.close_stale(ctx.conn, v["id"])  # heal on read: a dead worker must not show "berjalan" forever
         run = ctx.conn.execute(f"SELECT * FROM recommendation_runs WHERE version_id=%s AND {ops_review.NOT_OPS} "
                                "ORDER BY created_at DESC, id DESC LIMIT 1", (v["id"],)).fetchone()
         if not run:
@@ -256,6 +257,7 @@ def mount_review(app: FastAPI, *, pool, authed, require_member, product_path, lo
     @app.get("/businesses/{b}/products/{p}/versions/{n}/recommendation-runs")
     def list_rec(b: str, p: str, n: int, ctx=Depends(authed)):
         v = version_row(ctx, b, p, n)
+        rc.close_stale(ctx.conn, v["id"])
         rows = ctx.conn.execute(f"SELECT * FROM recommendation_runs WHERE version_id=%s AND {ops_review.NOT_OPS} "
                                 "ORDER BY created_at DESC, id DESC", (v["id"],)).fetchall()
         return {"runs": [rec_out(ctx.conn, r) for r in rows]}
@@ -263,6 +265,9 @@ def mount_review(app: FastAPI, *, pool, authed, require_member, product_path, lo
     @app.get("/businesses/{b}/recommendation-runs/{rid}")
     def get_rec(b: str, rid: str, ctx=Depends(authed)):
         require_member(ctx, b)
+        ctx.conn.execute("UPDATE recommendation_runs SET status='gagal', hold_reason='Proses berhenti sebelum selesai; mulai ulang "
+                         "untuk mencoba lagi.', finished_at=now(), updated_at=now() WHERE id=%s AND business_id=%s AND status='berjalan' "
+                         "AND updated_at < now() - make_interval(secs => %s)", (_uuid(rid), b, rc.STALE_REC))
         r = ctx.conn.execute("SELECT * FROM recommendation_runs WHERE id=%s AND business_id=%s AND product_id IN "
                              "(SELECT id FROM products WHERE deleted_at IS NULL)", (_uuid(rid), b)).fetchone()
         if not r:

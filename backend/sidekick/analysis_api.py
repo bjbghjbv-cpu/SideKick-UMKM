@@ -76,6 +76,23 @@ def mount_analysis(app: FastAPI, *, pool, authed, require_member, product_path, 
         return ctx.conn.execute("SELECT * FROM analysis_runs WHERE version_id=%s AND is_current",
                                 (version_id,)).fetchone()
 
+    def heal(ctx, run):
+        """A worker that died (timeout, restart) leaves 'berjalan' behind: close it on READ so the owner can retry."""
+        if not run or run["status"] not in ("antre", "berjalan") or not run["is_current"] or run["mode"] == "personal"                 or datetime.now(timezone.utc) - run["updated_at"] <= STALE_AFTER:
+            return run
+        c = ctx.conn
+        try:
+            run = store.lock_run(c, run["id"])
+        except store.Superseded:
+            return c.execute("SELECT * FROM analysis_runs WHERE id=%s", (run["id"],)).fetchone()
+        if run["status"] in ("antre", "berjalan") and datetime.now(timezone.utc) - run["updated_at"] > STALE_AFTER:
+            store.record_step(c, run, "sistem", "gagal", "Proses analisis berhenti sebelum selesai (server terputus atau melewati "
+                              "batas waktu). Coba lagi; hanya langkah yang gagal diulang.")
+            store.recompute(c, run, c.execute("SELECT persona_limit FROM entitlements WHERE business_id=%s",
+                                              (run["business_id"],)).fetchone()["persona_limit"])
+            run = c.execute("SELECT * FROM analysis_runs WHERE id=%s", (run["id"],)).fetchone()
+        return run
+
     def stale_of(run, v) -> dict:
         """needs_retest + reason + the input the result was made from (old results stay readable)."""
         if not run:
@@ -175,12 +192,12 @@ def mount_analysis(app: FastAPI, *, pool, authed, require_member, product_path, 
 
     @app.get("/businesses/{b}/analysis-runs/{run_id}")
     def get_run(b: str, run_id: str, ctx=Depends(authed)):
-        return store.run_out(ctx.conn, run_or_404(ctx, b, run_id))
+        return store.run_out(ctx.conn, heal(ctx, run_or_404(ctx, b, run_id)))
 
     @app.get("/businesses/{b}/products/{p}/versions/{n}/analysis-run")
     def get_version_run(b: str, p: str, n: int, ctx=Depends(authed)):
         v = version_row(ctx, b, p, n)
-        r = store.latest_run(ctx.conn, v["id"])
+        r = heal(ctx, store.latest_run(ctx.conn, v["id"]))
         if not r:
             raise _err(404, "Belum ada analisis untuk versi ini.", code="no_run")
         return store.run_out(ctx.conn, r)

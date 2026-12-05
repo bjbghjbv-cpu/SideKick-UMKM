@@ -580,3 +580,13 @@ def test_decision_idempotency_key_replays_and_mismatch_conflicts(live, net):
     live.post(base(a, pid) + "/decisions", json=body, headers=a["h"])
     live.post(base(a, pid) + "/decisions", json=body, headers=a["h"])
     assert len(live.get(base(a, pid) + "/decisions", headers=a["h"]).json()["decisions"]) == 3
+
+
+def test_stale_running_chain_is_healed_on_get(live, net, db):
+    a, pid = analysed(live)
+    sql(db, "INSERT INTO recommendation_runs (business_id, product_id, version_id, mode, status, updated_at) "
+            "SELECT business_id, product_id, id, 'live', 'berjalan', now() - interval '1 hour' FROM product_versions "
+            "WHERE product_id=%s", pid)
+    r = live.get(base(a, pid) + "/recommendation-run", headers=a["h"]).json()
+    assert r["status"] == "gagal" and "berhenti" in r["hold_reason"]
+    assert [x["status"] for x in live.get(base(a, pid) + "/recommendation-runs", headers=a["h"]).json()["runs"]] == ["gagal"]

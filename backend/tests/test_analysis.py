@@ -615,3 +615,35 @@ def test_grant_command_sets_five_personas_and_is_not_an_http_route(live, db):
         c.execute("SELECT set_config('app.user_id', %s, true)", (a["json"]["user"]["user_id"],))
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("UPDATE entitlements SET persona_limit=5")
+
+
+# ---- F1: a run whose worker died is healed on READ ------------------------------------------------
+def _fresh_run(live, db):
+    a = register(live)
+    pid = product(live, a)
+    rid = start(live, a, pid).json()["run_id"]
+    return a, pid, rid
+
+
+def test_stale_running_analysis_is_healed_on_get(live, db):
+    a, pid, rid = _fresh_run(live, db)
+    sql(db, "UPDATE analysis_runs SET status='berjalan', steps='[]'::jsonb, updated_at=now() - interval '1 hour' WHERE id=%s", rid)
+    r = live.get(base(a, pid) + "/analysis-run", headers=a["h"]).json()
+    # stored steps were wiped above, so what is left is partial: never "selesai", never still running
+    assert r["status"] in ("gagal", "sebagian") and r["can_retry"] and "berhenti" in r["failure_reason"]
+    assert sql(db, "SELECT status FROM analysis_runs WHERE id=%s", rid)[0][0] == r["status"]   # persisted, not only shown
+    assert live.get(f"/businesses/{a['bid']}/analysis-runs/{rid}", headers=a["h"]).json()["status"] == r["status"]
+    again = live.post(f"/businesses/{a['bid']}/analysis-runs/{rid}/retry", json={}, headers=a["h"])
+    assert again.status_code == 202 and again.json()["status"] == "berjalan"
+
+
+def test_fresh_running_analysis_is_not_healed(live, db):
+    a, pid, rid = _fresh_run(live, db)
+    sql(db, "UPDATE analysis_runs SET status='berjalan', updated_at=now() WHERE id=%s", rid)
+    assert live.get(base(a, pid) + "/analysis-run", headers=a["h"]).json()["status"] == "berjalan"
+
+
+def test_stale_personal_run_waiting_for_owner_is_not_healed(live, db):
+    a, pid, rid = _fresh_run(live, db)
+    sql(db, "UPDATE analysis_runs SET status='antre', mode='personal', updated_at=now() - interval '1 hour' WHERE id=%s", rid)
+    assert live.get(base(a, pid) + "/analysis-run", headers=a["h"]).json()["status"] == "antre"
