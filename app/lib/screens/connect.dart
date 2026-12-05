@@ -507,7 +507,7 @@ class _ImportPanelState extends State<ImportPanel> {
               width: double.infinity,
               padding: const EdgeInsets.all(8),
               decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Tok.divider))),
-              child: Text('Baris ${r['row']}: ${(r['interpreted'] as Map? ?? {}).entries.where((e) => e.value != null && e.value != false).map((e) => '${e.key} ${e.value}').join(' · ')}', style: ts(13, FontWeight.w400)),
+              child: Text('Baris ${r['row']}: ${interpretedLine(r['interpreted'] as Map? ?? {})}', style: ts(13, FontWeight.w400)),
             ),
         ]),
       ),

@@ -172,3 +172,18 @@ class NoProduct extends StatelessWidget {
         ),
       );
 }
+
+const _interpLabels = {
+  'tanggal': 'Tanggal', 'jumlah': 'Jumlah', 'harga_satuan': 'Harga satuan', 'satuan': 'Satuan', 'varian': 'Varian',
+  'pemakaian_puncak': 'Pemakaian puncak', 'kapasitas': 'Kapasitas', 'peran': 'Peran', 'sumber': 'Sumber', 'versi': 'Versi',
+};
+
+/// One import-preview row as the owner reads it ("Tanggal 2026-12-01 · Jumlah 5"): backend keys become Indonesian labels.
+String interpretedLine(Map interpreted) => interpreted.entries
+    .where((e) => e.value != null && e.value != false)
+    .map((e) {
+      final k = '${e.key}';
+      final label = _interpLabels[k] ?? (k.isEmpty ? k : '${k[0].toUpperCase()}${k.substring(1)}'.replaceAll('_', ' '));
+      return '$label ${e.value}';
+    })
+    .join(' · ');
