@@ -54,7 +54,8 @@ def migrate(admin_url: str, app_password: str) -> list[str]:
 
 
 def make_pool(url: str) -> ConnectionPool:
-    return ConnectionPool(url, min_size=1, max_size=10, open=True, kwargs={"autocommit": False, "row_factory": dict_row})
+    return ConnectionPool(url, min_size=1, max_size=10, open=True, kwargs={"autocommit": False, "row_factory": dict_row,
+                                                   "prepare_threshold": None})  # no server-side prepared statements: safe behind a transaction pooler
 
 
 @contextmanager
