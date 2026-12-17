@@ -13,7 +13,7 @@ Frontend memanggil `/api/...`; fungsi Python `api/index.py` memasang FastAPI di 
 
 Pengaturan proyek Vercel (Root Directory = root repo, `vercel.json` sudah memuat sisanya):
 
-| Pengaturan | Nilai |
+| Pengaturan | Nilai | 
 |---|---|
 | Framework Preset | Other |
 | Install Command | `echo skip` (dari `vercel.json`) |
