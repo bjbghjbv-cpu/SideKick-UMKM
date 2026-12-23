@@ -1,7 +1,7 @@
 # SIDEKICK
 
 Flutter (Android + Web) dengan backend FastAPI. Panduan lokal: `docs/RUN_WINDOWS.md`.
-
+ 
 ## Jalankan lokal
 
 - Backend: `backend\start-dev.ps1` (Postgres lokal + migrasi + API di `http://127.0.0.1:8000`).
